@@ -503,6 +503,42 @@
             if (isNaN(date.getTime())) return String(value);
             return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
         }
+        function formatRelativeDate(value) {
+            if (!value) return '';
+            var date = new Date(value);
+            if (isNaN(date.getTime())) return String(value);
+            var diffMs = Date.now() - date.getTime();
+            if (diffMs < 0) return formatDate(value);
+            var dayMs = 24 * 60 * 60 * 1000;
+            var days = Math.floor(diffMs / dayMs);
+            if (days <= 0) return 'today';
+            if (days === 1) return 'yesterday';
+            if (days < 7) return days + ' days ago';
+            if (days < 30) {
+                var weeks = Math.floor(days / 7);
+                return weeks === 1 ? '1 week ago' : weeks + ' weeks ago';
+            }
+            if (days < 365) {
+                var months = Math.floor(days / 30);
+                return months === 1 ? '1 month ago' : months + ' months ago';
+            }
+            return formatDate(value);
+        }
+        // The feed used to print the first-publish date forever, so a movie
+        // republished last week still read "Published Oct 1, 2026". Show the
+        // republish date once it is more than a day past the first publish.
+        function publishLabel(item) {
+            var published = item.publishedAt;
+            var updated = item.updatedAt;
+            if (updated && published) {
+                var p = new Date(published).getTime();
+                var u = new Date(updated).getTime();
+                if (!isNaN(p) && !isNaN(u) && u - p > 24 * 60 * 60 * 1000) {
+                    return 'Updated ' + formatRelativeDate(updated);
+                }
+            }
+            return 'Published ' + formatRelativeDate(published);
+        }
         function formatCount(value) {
             var n = Number(value) || 0;
             return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
@@ -551,7 +587,7 @@
                                 (player ? '<a class="ghost-button" data-action="open" href="' + escapeAttr(player) + '" target="_blank" rel="noopener">Open player</a>' : '') +
                             '</div>' +
                             '<div class="meta-foot">' +
-                                '<span>Published ' + escapeHtml(formatDate(item.publishedAt)) + '</span>' +
+                                '<span>' + escapeHtml(publishLabel(item)) + '</span>' +
                                 '<span>' + escapeAttr(item.exportName) + '</span>' +
                                 '<a href="' + escapeAttr(studioUrlFor()) + '">Jump back into studio &rarr;</a>' +
                             '</div>' +
