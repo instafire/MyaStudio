@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { spawn, execFileSync } = require('node:child_process');
 const sqlite3 = require('sqlite3');
 const { open } = require('sqlite');
@@ -386,4 +387,46 @@ test('2h: an ffmpeg failure surfaces its real error, not the generic fallback', 
     assert.match(String(cut.data.error || ''), /ffmpeg failed/, 'the real ffmpeg error reaches the UI');
     assert.notEqual(cut.data.error, 'Could not render this scene', 'no longer the generic fallback');
     assert.ok(!String(cut.data.error || '').includes(root), 'no local paths leak into the message');
+});
+
+test('feed date: a republished movie shows "Updated <relative>" instead of the stale first-publish date', () => {
+    const feed = fs.readFileSync(path.join(root, 'public/feed/index.html'), 'utf8');
+    // The date helpers live inline in the feed page; pull them out and run
+    // them for real instead of asserting on substrings.
+    const grab = (name) => {
+        const match = feed.match(new RegExp('function ' + name + '\\([\\s\\S]*?\\n        \\}'));
+        assert.ok(match, name + ' exists in the feed page');
+        return match[0];
+    };
+    const src = [grab('formatDate'), grab('formatRelativeDate'), grab('publishLabel')].join('\n');
+    const [formatRelativeDate, publishLabel] = vm.runInNewContext(
+        src + '\n[formatRelativeDate, publishLabel];', { Date });
+
+    const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    assert.equal(formatRelativeDate(daysAgo(0)), 'today');
+    assert.equal(formatRelativeDate(daysAgo(1)), 'yesterday');
+    assert.equal(formatRelativeDate(daysAgo(5)), '5 days ago');
+    assert.equal(formatRelativeDate(daysAgo(14)), '2 weeks ago');
+    assert.equal(formatRelativeDate(daysAgo(60)), '2 months ago');
+
+    // Republished 57 days after first publish: the stale "Published Oct 1"
+    // label is gone, the fresh date shows.
+    assert.match(
+        publishLabel({ publishedAt: '2026-10-01T00:00:00.000Z', updatedAt: daysAgo(5) }),
+        /^Updated 5 days ago$/);
+    // Same-day republish (or never republished): still "Published".
+    assert.match(
+        publishLabel({ publishedAt: daysAgo(5), updatedAt: daysAgo(5) }),
+        /^Published 5 days ago$/);
+    assert.match(
+        publishLabel({ publishedAt: daysAgo(5), updatedAt: daysAgo(4) }),
+        /^Published 5 days ago$/, 'a republish within a day does not flip the label');
+    assert.match(
+        publishLabel({ publishedAt: daysAgo(400), updatedAt: daysAgo(400) }),
+        /^Published Oct|^Published Nov|^Published Dec/, 'over a year old falls back to the absolute date');
+
+    // The slide markup uses the label, not the old hard-coded Published line.
+    assert.ok(feed.includes('publishLabel(item)'), 'slides render publishLabel');
+    assert.ok(!feed.includes("Published ' + escapeHtml(formatDate(item.publishedAt))"),
+        'the old stale-date line is gone');
 });
