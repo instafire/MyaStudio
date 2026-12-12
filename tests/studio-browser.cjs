@@ -57,8 +57,8 @@ test.after(async () => {
 });
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-async function studio(t, width = 1366, height = 820) {
-    const page = await browser.newPage({ viewport: { width, height } });
+async function studio(t, width = 1366, height = 820, hasTouch = false) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch });
     const errors = [];
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
@@ -373,8 +373,45 @@ test('recover from unsupported footage, restore a draft and start from a saved c
     await page.locator('.node').getByText('Start', { exact: true }).waitFor();
 });
 
+test('hover previews only the chosen destination, without advancing the story', async t => {
+    const page = await studio(t);
+    await button(page, 'Play sample').click();
+    const player = page.frameLocator('iframe');
+    const gate = button(player, 'Fly through the gate');
+    const radio = button(player, 'Call Mara back');
+    const current = player.locator('.mp-video.is-active').first();
+    await current.evaluate(video => { video.currentTime = 6.5; });
+    await button(player, 'Pause countdown').click();
+    const sourceTime = await current.evaluate(video => video.currentTime);
+    const preview = player.locator('.mp-thumb-video');
+    assert.equal(await preview.count(), 0);
+    const picture = await gate.locator('.mp-thumb').boundingBox();
+    const caption = await gate.locator('.mp-choice-label').boundingBox();
+    assert.ok(caption.y >= picture.y + picture.height - 1);
+    await gate.hover();
+    await gate.locator('.mp-thumb-video').waitFor();
+    await player.locator('.mp-option.is-previewing').waitFor();
+    await page.waitForTimeout(300);
+    assert.ok(await preview.evaluate(video => video.muted && video.playsInline && !video.paused && video.currentTime > 0));
+    assert.match(await preview.getAttribute('src'), /breach\.mp4$/);
+    await radio.hover();
+    await radio.locator('.mp-thumb-video').waitFor();
+    assert.equal(await preview.count(), 1);
+    assert.match(await preview.getAttribute('src'), /echo\.mp4$/);
+    assert.equal(await current.evaluate(video => video.currentTime), sourceTime);
+    assert.match(await current.getAttribute('src'), /signal\.mp4$/);
+    await page.mouse.move(0, 0);
+    await preview.waitFor({ state: 'detached' });
+    await page.keyboard.press('ArrowRight');
+    await gate.locator('.mp-thumb-video').waitFor();
+    await page.keyboard.press('Enter');
+    await preview.waitFor({ state: 'detached' });
+    await player.locator('.mp-video.is-active[src$="breach.mp4"]').waitFor();
+    assert.equal(await player.locator('.mp-choices.is-open').count(), 0);
+});
+
 test('Last Signal keeps the shot visible, pauses the timer and supports keyboard branching', async t => {
-    const page = await studio(t, 390, 844);
+    const page = await studio(t, 390, 844, true);
     const before = await (await page.request.get(base + '/api/projects')).json();
     await button(page, 'Play sample').click();
     const player = page.frameLocator('iframe');
@@ -382,15 +419,21 @@ test('Last Signal keeps the shot visible, pauses the timer and supports keyboard
     await button(player, 'Call Mara back').waitFor();
     await button(player, 'Pause countdown').click();
     const time = await player.locator('.mp-timer-text').textContent();
-    assert.equal(await menu.locator('img').count(), 0);
+    assert.equal(await menu.locator('.mp-thumb img').count(), 2);
     assert.ok((await menu.boundingBox()).y > 844 / 2 + 390 * 9 / 32);
+    const preview = button(player, 'Preview Call Mara back');
+    await preview.tap();
+    await menu.locator('.is-previewing video').waitFor();
     await page.waitForTimeout(1150);
     assert.equal(await player.locator('.mp-timer-text').textContent(), time);
+    assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+    await preview.tap();
+    await menu.locator('video').waitFor({ state: 'detached' });
     await button(player, 'Resume countdown').click();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.keyboard.press('2');
     await button(player, 'Wait for me').waitFor();
-    assert.equal(await menu.getAttribute('data-style'), 'minimal');
+    assert.equal(await menu.getAttribute('data-style'), 'glass');
     assert.equal(await player.locator('.mya-player').evaluate(el => el.scrollTop), 0);
     await button(player, 'Wait for me').click();
     await player.getByRole('heading', { name: 'Beyond Time' }).waitFor({ timeout: 15000 });
@@ -417,4 +460,6 @@ test('menu style and position survive saving and show up in the decision preview
     await button(player, 'Fly through the gate').waitFor();
     assert.ok((await menu.boundingBox()).y < 150);
     assert.equal(await menu.locator('img').count(), 2);
+    await button(player, 'Fly through the gate').hover();
+    assert.equal(await menu.locator('video').count(), 0);
 });

@@ -48,14 +48,15 @@ On Windows you can also run `.\start-mya-studio.ps1 -Detach`.
 
 Choose **Play sample** for *Last Signal*. Seven years after your sister vanishes, you pick up a signal from her ship. Two decisions on each route lead to four endings. The seven animated clips include an original stereo score and on-screen narration. **Edit a copy** adds independent sources and a connected story map to your library. The shorter *The Two Doors* sample is also available from the movie picker.
 
-![The first decision in Last Signal with two compact answers and a countdown](docs/screenshots/decision.png)
+![A muted hover preview in Last Signal with a short caption below each destination](docs/screenshots/decision.png)
 
 ### Design a decision
 
 In a scene's **Choices** panel or a moment during the scene, set **Menu style** and **Position** under the question. Use **Test choice** to jump to the decision.
 
-- **Glass** uses compact, translucent buttons. **Minimal** uses simple text and a line. Both keep destination artwork hidden unless a custom image is supplied.
-- **Scene posters** previews each destination with a small thumbnail. If artwork is missing the label stays usable.
+- **Video thumbnails** is the default. Each card shows the destination clip with your choice text underneath. Keep this description short. Hover or use the arrow keys to preview a clip silently. Move away to stop it, or select the card to start that branch from the beginning.
+- On touchscreens or with reduced motion enabled, use the small play button to preview. Tap the rest of the card to choose. The countdown continues during previews unless you pause it.
+- Choose **Still thumbnails** for a fixed poster or **Minimal text** to keep the next scene hidden. Choices that end the story or continue the current scene have no separate clip to preview.
 - **Auto** puts the menu at the bottom and moves it to the top when captions are enabled on a subtitled scene. Use **Top** or **Bottom** to keep a particular area clear.
 - The clock marks the answer selected on timeout. Click the countdown to pause or resume. Number keys select an answer, and arrow keys move focus.
 
@@ -169,7 +170,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
+The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, muted hover and touch previews, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
 The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 

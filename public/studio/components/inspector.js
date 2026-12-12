@@ -111,9 +111,9 @@ const ChoicePointEditor = {
             <label class="field">
                 <span class="label">Menu style</span>
                 <select class="select select-sm" aria-label="Menu style" v-model="point.menuStyle" @change="save">
-                    <option value="glass">Glass</option>
-                    <option value="minimal">Minimal</option>
-                    <option value="posters">Scene posters</option>
+                    <option value="glass">Video thumbnails</option>
+                    <option value="minimal">Minimal text</option>
+                    <option value="posters">Still thumbnails</option>
                 </select>
             </label>
             <label class="field">
@@ -125,12 +125,13 @@ const ChoicePointEditor = {
                 </select>
             </label>
         </div>
-        <p v-if="point.menuStyle === 'posters'" class="hint">Viewers see a thumbnail of each destination before choosing.</p>
+        <p v-if="point.menuStyle === 'glass'" class="hint">Your text appears below each clip. Hover to preview it muted, or tap its play icon on a phone.</p>
+        <p v-if="point.menuStyle === 'posters'" class="hint">Your text appears below a still from each destination.</p>
         <p v-if="clip.subtitle_path && point.menuPosition === 'auto'" class="hint">Auto places the menu above the scene when captions are on.</p>
         <div v-for="(choice, index) in point.choices" :key="choice.key" class="choice-card" :class="{ 'is-focused': isFocused(choice), 'is-incomplete': choice.action === 'scene' && !choice.to }" :data-choice="choice.key">
             <div class="choice-top">
                 <span class="choice-num">{{ index + 1 }}</span>
-                <input class="input choice-label-input grow" v-model="choice.label" :aria-label="'Choice ' + (index + 1) + ' text'" :placeholder="choice.action === 'dismiss' ? 'Keep watching' : 'Button text, e.g. Open the door'" maxlength="80" @input="save" @focus="store.selection.choiceKey = choice.key">
+                <input class="input choice-label-input grow" v-model="choice.label" :aria-label="'Choice ' + (index + 1) + ' text'" :placeholder="choice.action === 'dismiss' ? 'Keep watching' : 'Short description, e.g. Open the door'" maxlength="80" @input="save" @focus="store.selection.choiceKey = choice.key">
                 <button class="icon-btn icon-btn-sm danger" type="button" title="Remove choice" aria-label="Remove choice" @click="removeChoice(clip, point, choice)"><icon name="trash" /></button>
             </div>
             <div class="choice-target">

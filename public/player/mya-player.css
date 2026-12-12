@@ -466,29 +466,136 @@ html.mya-player-page body { height: 100dvh; }
     border-color: var(--mp-highlight);
     background: linear-gradient(0deg, color-mix(in srgb, var(--mp-accent) 35%, #060e1bda), transparent);
 }
-.mp-choices[data-style=posters] .mp-choice:has(img) { padding: 8px 14px 8px 8px; gap: 12px; }
-.mp-choices[data-style=posters] .mp-choice:has(img) .mp-choice-key {
+/* A small, wide frame leaves the centre of the movie visible. The frame
+   stays the same size while the poster loads and the preview starts. */
+.mp-choices:has(.mp-option) {
+    --thumb-width: clamp(186px, 28vh, 260px);
+    --thumb-height: clamp(78px, 11.6vh, 112px);
+    width: min(940px, 96%);
+    gap: 7px;
+    bottom: max(3%, calc(env(safe-area-inset-bottom) + 12px));
+}
+.mp-choices:has(.mp-option) .mp-choice-list {
+    justify-content: center;
+    grid-template-columns: repeat(var(--mp-count), minmax(0, var(--thumb-width)));
+    gap: clamp(10px, 1.2vw, 18px);
+}
+.mp-option {
+    position: relative;
+    min-width: 0;
+}
+.mp-option .mp-choice {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    border-radius: 13px;
+    overflow: hidden;
+    padding: 0;
+    gap: 0;
+    background: linear-gradient(120deg, #172334ed, #080e17f5);
+    font-size: clamp(14px, 1.25vw, 16px);
+    text-align: start;
+    line-height: 1.3;
+    border-color: #c7def259;
+}
+.mp-option .mp-choice:is(:hover, :focus-visible, .is-chosen), .mp-option.is-previewing .mp-choice {
+    border-color: var(--mp-highlight);
+    background: linear-gradient(105deg, color-mix(in srgb, var(--mp-accent) 22%, #081622), #0a1320);
+    box-shadow: inset 0 0 0 1px var(--mp-highlight), 0 0 13px color-mix(in srgb, var(--mp-accent) 25%, transparent);
+}
+.mp-thumb {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: var(--thumb-height);
+    flex: none;
+    position: relative;
+    isolation: isolate;
+    background: radial-gradient(ellipse at 70% 0%, color-mix(in srgb, var(--mp-accent) 26%, #131d32), #060c16);
+    overflow: hidden;
+    pointer-events: none;
+}
+.mp-thumb-fallback { display: flex; color: var(--mp-highlight); }
+.mp-thumb-fallback svg { width: 32px; height: 32px; }
+.mp-option .mp-thumb :is(img, video, canvas) {
     position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 23px;
-    height: 23px;
-    border-radius: 6px;
-    background: #050813c9;
-    color: #fff;
-    font-size: 12px;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    border-radius: 0;
+    background: #070c12;
+    object-fit: cover;
+    object-position: center 30%;
 }
-.mp-choices[data-style=posters] .mp-choice img {
-    width: 30%;
-    max-width: 115px;
-    max-height: 10vh;
-    aspect-ratio: 16/9;
-    border-radius: 8px;
+.mp-option .mp-thumb :is(img, video, canvas).is-portrait { object-fit: contain; }
+.mp-thumb-video { z-index: 1; opacity: 0; transition: opacity 160ms ease; }
+.mp-option.is-previewing .mp-thumb-video { opacity: 1; }
+.mp-option .mp-choice-key {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 2;
+    border-radius: 7px;
+    height: 24px;
+    width: 24px;
+    font-size: 13px;
+    background: #050a14bb;
+    border-color: #fff5;
 }
-@media (max-width: 900px) {
-    .mp-choices[data-style=posters] .mp-choice:has(img):not(.is-default) .mp-choice-icon { display: none; }
+.mp-thumb-caption {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    width: 100%;
+    padding: 10px 13px;
+    gap: 8px;
 }
+.mp-option .mp-choice-icon svg { width: 17px; height: 17px; }
+.mp-option .mp-choice-visited { margin-top: 1px; }
+.mp-choices:has(.mp-option) .mp-timer { width: min(84%, calc(var(--thumb-width) * 2)); }
+.mp-choices:has(.mp-option) .mp-countdown { margin: -2px 0 0; }
+.mp-preview-toggle {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid #ffffff60;
+    color: white;
+    background: #040a15c9;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+.mp-preview-toggle svg { width: 19px; height: 19px; }
+.mp-preview-toggle[aria-pressed=true] { color: var(--mp-highlight); }
+.mp-choices.has-chosen .mp-preview-toggle { display: none; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .mp-preview-toggle { display: none; }
+    /* The play glyph is part of the selection button on a mouse. */
+    .mp-option:has(.mp-preview-toggle) .mp-thumb::after {
+        content: "";
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 2;
+        border-left: 9px solid #fff;
+        border-block: 6px solid transparent;
+        filter: drop-shadow(0 1px 3px #000);
+    }
+    .mp-option.is-previewing .mp-thumb::after {
+        border: 0;
+        width: 13px;
+        height: 12px;
+        background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 5px);
+        animation: mp-preview-pulse .7s ease-in-out infinite alternate;
+    }
+}
+@keyframes mp-preview-pulse { from { transform: scaleY(.5); } to { transform: scaleY(1); } }
 /* Native subtitles generally occupy the lower third. Reserve it for them. */
 .mp-choosing.mp-menu-top .mp-choices { top: max(76px, 10%); bottom: auto; }
 .mp-choosing.mp-menu-top .mp-scrim { transform: scaleY(-1); }
@@ -710,6 +817,31 @@ html.mya-player-page body { height: 100dvh; }
     .mp-start h1 { font-size: 34px; }
     .mp-synopsis { display: none; }
     .mp-journey { display: none; }
+}
+@media (max-width: 720px) {
+    .mp-choices:has(.mp-option) { --thumb-height: clamp(65px, 19vw, 102px); gap: 6px; }
+    .mp-choices:has(.mp-option) .mp-choice-list { grid-template-columns: repeat(min(var(--mp-count), 2), minmax(0, var(--thumb-width))); }
+    .mp-option .mp-choice { font-size: 14px; }
+    .mp-thumb-caption { padding: 9px 10px; gap: 5px; }
+    .mp-option .mp-choice-key { width: 21px; height: 21px; font-size: 12px; }
+    .mp-choices:has(.mp-option) .mp-prompt { font-size: 20px; }
+}
+@media (max-height: 570px) {
+    .mp-choices:has(.mp-option) {
+        --thumb-width: clamp(148px, 43vh, 195px);
+        --thumb-height: clamp(48px, 15vh, 76px);
+        gap: 2px;
+        bottom: max(1%, env(safe-area-inset-bottom));
+    }
+    .mp-choices:has(.mp-option) .mp-prompt { font-size: 17px; }
+    .mp-option .mp-choice { font-size: 13px; border-radius: 10px; }
+    .mp-thumb-caption { padding: 7px 9px; }
+    .mp-option .mp-choice-key { height: 20px; width: 20px; font-size: 11px; top: 5px; left: 5px; }
+    .mp-choices:has(.mp-option) .mp-countdown { margin-top: -4px; }
+}
+@media (max-width: 420px), (max-height: 460px) {
+    .mp-option .mp-choice:not(.is-default) .mp-choice-icon { display: none; }
+    .mp-option .mp-choice-icon svg { width: 14px; height: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .mya-player *, .mya-player *::before, .mya-player *::after {

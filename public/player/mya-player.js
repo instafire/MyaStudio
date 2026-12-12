@@ -17,6 +17,7 @@
     }
 
     const ICONS = {
+        end: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4q3-2 7 0t7 0v10q-3 2-7 0t-7 0"/></svg>',
         arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>',
         clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
         play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
@@ -600,46 +601,156 @@
         }
 
         // ---- Choices -----------------------------------------------------------------
+        // Each card uses its own poster. Only the active preview gets a media
+        // element, kept out of the playback pool and the story's event handlers.
+        let choicePreview = null;
+        function stopChoicePreview(owner) {
+            const preview = choicePreview;
+            if (!preview || (owner && owner !== preview.card)) return;
+            choicePreview = null;
+            const { card, video, toggle } = preview;
+            card.classList.remove('is-previewing');
+            toggle.setAttribute('aria-pressed', 'false');
+            toggle.innerHTML = ICONS.play;
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            video.remove();
+        }
+
+        function enableChoicePreview(card, button, frame, target, label) {
+            const toggle = h('button', {
+                type: 'button', class: 'mp-preview-toggle', html: ICONS.play,
+                'aria-label': 'Preview ' + label, 'aria-pressed': 'false'
+            });
+            card.appendChild(toggle);
+            const start = () => {
+                if (destroyed || !choice || choice.chosen || choicesEl.inert || document.hidden) return;
+                if (choicePreview?.card === card) return;
+                stopChoicePreview();
+                const video = h('video', {
+                    class: 'mp-thumb-video', muted: true, playsinline: true, loop: true,
+                    'aria-hidden': 'true', disablepictureinpicture: true, preload: 'none'
+                });
+                video.muted = true;
+                choicePreview = { card, video, toggle };
+                toggle.setAttribute('aria-pressed', 'true');
+                toggle.innerHTML = ICONS.pause;
+                // A rapid pointer move can reject the previous play() promise.
+                // Only the video that still owns the card may update its UI.
+                const failed = () => {
+                    if (choicePreview?.video === video) stopChoicePreview(card);
+                };
+                video.addEventListener('error', failed);
+                video.addEventListener('playing', () => {
+                    if (choicePreview?.video !== video) return;
+                    video.classList.toggle('is-portrait', video.videoHeight > video.videoWidth);
+                    card.classList.add('is-previewing');
+                });
+                video.src = target.src;
+                frame.appendChild(video);
+                video.play().catch(failed);
+            };
+            const allowMotion = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            card.addEventListener('pointerenter', event => {
+                if (event.pointerType === 'mouse' && allowMotion()) start();
+            });
+            card.addEventListener('pointerleave', event => {
+                if (event.pointerType === 'mouse') stopChoicePreview(card);
+            });
+            button.addEventListener('focus', () => {
+                if (usingKeyboard && allowMotion()) start();
+            });
+            card.addEventListener('focusout', event => {
+                if (!card.contains(event.relatedTarget)) stopChoicePreview(card);
+            });
+            // On touchscreens the small play button previews. The rest of the
+            // card selects the branch in one tap, even with a countdown running.
+            toggle.addEventListener('click', () => {
+                if (choicePreview?.card === card) stopChoicePreview(card);
+                else start();
+            });
+        }
+
+        // Reuse a buffered frame if a destination has no usable poster. Avoid
+        // downloading a whole video for every option just to make a still.
+        function choiceArtwork(frame, image, target) {
+            const fallback = () => {
+                const source = pool.find(video => video._sceneId === target?.id && video.readyState >= 2);
+                if (!source?.videoWidth || !source.videoHeight || source === activeVideo) return;
+                const canvas = h('canvas', { width: 480, height: Math.round(480 * source.videoHeight / source.videoWidth) });
+                const context = canvas.getContext('2d');
+                if (!context) return;
+                context.drawImage(source, 0, 0, canvas.width, canvas.height);
+                canvas.classList.toggle('is-portrait', canvas.height > canvas.width);
+                frame.appendChild(canvas);
+            };
+            if (!image) return fallback();
+            const poster = h('img', { alt: '', draggable: 'false' });
+            poster.addEventListener('load', () => poster.classList.toggle('is-portrait', poster.naturalHeight > poster.naturalWidth));
+            poster.addEventListener('error', () => {
+                poster.remove();
+                if (target?.poster && image !== target.poster) choiceArtwork(frame, target.poster, target);
+                else fallback();
+            });
+            frame.appendChild(poster);
+            poster.src = image;
+        }
+
+        function choiceCard(item, index, automatic, numbered, style) {
+            const visited = !!engine.state.visitedChoices[item.id];
+            const target = item.action === 'scene' ? engine.scene(item.to)
+                : item.action === 'next' ? engine.scene(story.playlist[engine.state.playlistIndex + 1])
+                : null;
+            const isDefault = item === automatic;
+            const label = item.label || target?.name || (item.action === 'end' ? 'End movie' : 'Continue');
+            const key = numbered && index < 9 ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null;
+            const caption = h('span', { class: 'mp-choice-label' }, [
+                h('span', { text: label }),
+                visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null
+            ]);
+            const icon = h('span', { class: 'mp-choice-icon', html: isDefault ? ICONS.clock : ICONS.arrow });
+            const button = h('button', {
+                class: 'mp-choice' + (isDefault ? ' is-default' : ''), type: 'button',
+                'aria-label': label + (visited ? ' (already watched)' : ''),
+                'aria-keyshortcuts': index < 9 ? String(index + 1) : null,
+                'aria-description': isDefault ? 'Selected when time runs out' : null,
+                on: { click: () => pick(item, false) }
+            });
+            if (style === 'minimal') {
+                if (key) button.appendChild(key);
+                if (item.image && item.image !== target?.poster) choiceArtwork(button, item.image);
+                button.append(caption, icon);
+                return { card: button, button };
+            }
+            const card = h('div', { class: 'mp-option' }, [button]);
+            const frame = h('span', { class: 'mp-thumb', 'aria-hidden': 'true' }, [
+                h('span', { class: 'mp-thumb-fallback', html: item.action === 'end' ? ICONS.end : ICONS.play }),
+                key
+            ]);
+            choiceArtwork(frame, item.image || target?.poster, target);
+            button.appendChild(frame);
+            button.appendChild(h('span', { class: 'mp-thumb-caption' }, [caption, icon]));
+            if (style === 'glass' && target?.src) enableChoicePreview(card, button, frame, target, label);
+            return { card, button };
+        }
+
         function openChoices(point, choices) {
             if (!choices || !choices.length) return;
             if (choice && choice.point.id === point.id) return;
             closeChoices();
-            // Keep plot reveals out of the menu unless the creator opts into
-            // scene posters or supplied custom choice artwork.
             choicesEl.dataset.style = point.menuStyle;
             const automatic = point.timeLimit > 0 ? engine.defaultChoice(point, choices) : null;
             choiceList.innerHTML = '';
             choicesEl.scrollTop = 0;
             choiceList.scrollTop = 0;
-            choiceList.style.setProperty('--mp-count', String(Math.min(3, choices.length === 4 ? 2 : choices.length)));
+            const columns = choices.length === 4 ? 2 : Math.min(3, choices.length);
+            choiceList.style.setProperty('--mp-count', String(columns));
             const buttons = choices.map((item, index) => {
-                const visited = !!engine.state.visitedChoices[item.id];
-                const target = item.action === 'scene' && engine.scene(item.to);
-                const image = point.menuStyle === 'posters'
-                    ? item.image || target?.poster
-                    : item.image !== target?.poster ? item.image : null;
-                const isDefault = item === automatic;
-                const label = item.label || 'Continue';
-                const button = h('button', {
-                    class: 'mp-choice' + (isDefault ? ' is-default' : ''),
-                    type: 'button',
-                    'aria-label': label + (visited ? ' (already watched)' : ''),
-                    'aria-keyshortcuts': index < 9 ? String(index + 1) : null,
-                    'aria-description': isDefault ? 'Selected when time runs out' : null,
-                    title: isDefault ? 'Selected when time runs out' : null
-                }, [
-                    choices.length > 1 && index < 9 ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null,
-                    image ? h('img', { src: image, alt: '', on: { error: event => event.currentTarget.remove() } }) : null,
-                    h('span', { class: 'mp-choice-label' }, [
-                        h('span', { text: label }),
-                        visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null
-                    ]),
-                    h('span', { class: 'mp-choice-icon', html: isDefault ? ICONS.clock : ICONS.arrow })
-                ]);
-                button.addEventListener('click', () => pick(item, false));
+                const { card, button } = choiceCard(item, index, automatic, choices.length > 1, point.menuStyle);
+                choiceList.appendChild(card);
                 return button;
             });
-            buttons.forEach(button => choiceList.appendChild(button));
             promptEl.textContent = point.prompt || '';
             const limit = Number(point.timeLimit) || 0;
             timerEl.hidden = !(limit > 0);
@@ -661,7 +772,7 @@
             choicesEl.removeAttribute('aria-hidden');
             hideControls();
             if (usingKeyboard && buttons[0]) buttons[0].focus({ preventScroll: true });
-            announce('Make a choice: ' + choices.map(item => item.label || 'Continue').join(', or '));
+            announce('Make a choice: ' + buttons.map(button => button.getAttribute('aria-label')).join(', or '));
             saveProgress(true);
             emit('choices', { pointId: point.id });
             startLoop();
@@ -700,6 +811,7 @@
             if (!choice || choice.chosen || !item) return;
             const picked = choice;
             choice.chosen = true;
+            stopChoicePreview();
             const index = choice.choices.indexOf(item);
             if (choice.buttons[index]) choice.buttons[index].classList.add('is-chosen');
             choicesEl.classList.add('has-chosen');
@@ -718,6 +830,7 @@
 
         function closeChoices() {
             if (!choice) return;
+            stopChoicePreview();
             choice = null;
             syncLayers();
             root.classList.remove('mp-choosing', 'mp-menu-top');
@@ -1189,7 +1302,10 @@
         keyTarget.addEventListener('keydown', onKey);
 
         function onVisibility() {
-            if (document.hidden) saveProgress(true);
+            if (document.hidden) {
+                stopChoicePreview();
+                saveProgress(true);
+            }
             if (choice) choice.last = performance.now();
         }
         document.addEventListener('visibilitychange', onVisibility);
@@ -1236,6 +1352,7 @@
             choose: index => { if (choice && choice.choices[index]) pick(choice.choices[index], false); },
             destroy() {
                 destroyed = true;
+                stopChoicePreview();
                 if (rafId) window.cancelAnimationFrame(rafId);
                 clearSceneTimeout();
                 keyTarget.removeEventListener('keydown', onKey);

@@ -77,7 +77,7 @@ test('featured sample previews without a project and copies all seven sources fo
         assert.ok(fs.existsSync(path.join(root, 'public', clip.filepath)));
         assert.ok(fs.existsSync(path.join(root, 'public', clip.thumbnail)));
     }
-    assert.equal(data.edges.filter(edge => edge.menu_style === 'minimal').length, 2);
+    assert.ok(data.edges.every(edge => edge.menu_style === 'glass'));
 });
 
 test('sample story: studio data, scene settings, preview, publish and zip', { timeout: 120000 }, async () => {
