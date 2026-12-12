@@ -517,7 +517,7 @@
             return command;
         }
 
-        function start(sceneId) {
+        function start(sceneId, decisionIndex = -1) {
             state.flags = {};
             state.returnStack = [];
             state.journey = [];
@@ -528,7 +528,13 @@
             const playlistPosition = story.playlist.indexOf(first);
             state.playlistIndex = playlistPosition >= 0 ? playlistPosition : 0;
             if (!first) return finish(null);
-            return enter(first, 0);
+            // Preview may jump directly to a decision, with a fresh set of flags.
+            const points = pointsFor(first);
+            const point = points[decisionIndex];
+            if (!point) return enter(first, 0);
+            const command = enter(first, point.time, point.id);
+            points.slice(0, decisionIndex).forEach(earlier => { state.fired[earlier.id] = true; });
+            return command;
         }
 
         function availableChoices(point) {
@@ -602,7 +608,7 @@
 
         function choose(pointId, choiceId) {
             const point = index.pointMap.get(pointId);
-            if (!point) return null;
+            if (!point || point.sceneId !== state.sceneId || state.ended) return null;
             const choice = point.choices.find(item => item.id === choiceId);
             if (!choice || choice.incomplete || !requirementMet(choice.requireFlag, state.flags)) return null;
             const from = currentScene();
@@ -694,9 +700,10 @@
             return enter(checkpoint.sceneId, Math.max(0, checkpoint.time - 1.5), checkpoint.pointId);
         }
 
-        function snapshot(time) {
+        function snapshot(time, pendingPointId = null) {
             return {
                 v: STORY_VERSION,
+                pendingPointId,
                 sceneId: state.sceneId,
                 time: Math.max(0, num(time, 0)),
                 flags: Object.assign({}, state.flags),
@@ -716,6 +723,10 @@
             state.journey = Array.isArray(saved.journey) ? saved.journey : [];
             state.checkpoints = Array.isArray(saved.checkpoints) ? saved.checkpoints.filter(item => item && scene(item.sceneId)) : [];
             state.visitedChoices = Object.assign({}, saved.visitedChoices || {});
+            const pending = index.pointMap.get(saved.pendingPointId);
+            if (pending && pending.sceneId === saved.sceneId) {
+                return enter(saved.sceneId, pending.time, pending.id);
+            }
             return enter(saved.sceneId, Math.max(0, num(saved.time, 0) - 1));
         }
 

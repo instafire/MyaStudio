@@ -20,7 +20,8 @@ export const PublishModal = {
         const result = computed(() => (store.lastPublish && store.published.some(item => item.exportName === store.lastPublish.exportName) ? store.lastPublish : null));
         const startScene = computed(() => clipById.value.get(store.project.start_clip_id));
         const problems = computed(() => analysis.value.issues.filter(issue => issue.level !== 'info'));
-        const blocking = computed(() => !store.project.start_clip_id);
+        const blocking = computed(() => !startScene.value);
+        const localOnly = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
         const link = item => window.location.origin + (item.url || `/exports/${item.exportName}/index.html`);
         const shareUrl = computed(() => (result.value ? link(result.value) : ''));
         const embed = computed(() => (shareUrl.value
@@ -37,11 +38,10 @@ export const PublishModal = {
             }
             busy.value = true;
             try {
-                await updateProject({ title: form.title.trim(), genre: form.genre, synopsis: form.synopsis, color: form.color });
-                const published = await publish({ title: form.title.trim() });
-                toast(published.missingMedia && published.missingMedia.length
-                    ? `Published, but ${published.missingMedia.length} media file(s) were missing.`
-                    : 'Your movie is published', published.missingMedia && published.missingMedia.length ? 'error' : 'success');
+                const saved = await updateProject({ title: form.title.trim(), genre: form.genre, synopsis: form.synopsis, color: form.color });
+                if (!saved) throw new Error(store.saveError || 'Save your changes before publishing.');
+                await publish({ title: form.title.trim() });
+                toast('Movie packaged successfully.');
             } catch (err) {
                 error.value = err.message || 'Publishing failed';
             } finally {
@@ -59,9 +59,9 @@ export const PublishModal = {
                 store.mapFocus += 1;
             }
         }
-        const close = () => { store.publishOpen = false; };
+        const close = () => { if (!busy.value) store.publishOpen = false; };
         return {
-            store, form, busy, error, result, startScene, problems, blocking, shareUrl, embed, totalChoices, COLORS,
+            store, form, busy, error, localOnly, result, startScene, problems, blocking, shareUrl, embed, totalChoices, COLORS,
             doPublish, copy, fix, close, link, timeAgo, deleteExport, resetStats, sceneLabel
         };
     },
@@ -73,11 +73,11 @@ export const PublishModal = {
                     <img v-if="startScene && startScene.thumbnail" :src="startScene.thumbnail" alt="">
                     <div class="poster-title">{{ form.title || 'Untitled movie' }}</div>
                 </div>
-                <div class="field"><label>Title</label><input class="input" v-model="form.title" maxlength="120"></div>
-                <div class="field"><label>Genre</label><input class="input" v-model="form.genre" maxlength="48" placeholder="e.g. Thriller, Comedy, Lesson"></div>
+                <div class="field"><label>Title</label><input class="input" aria-label="Title" v-model="form.title" maxlength="120"></div>
+                <div class="field"><label>Genre</label><input class="input" aria-label="Genre" v-model="form.genre" maxlength="48" placeholder="e.g. Thriller, Comedy, Lesson"></div>
                 <div class="field">
                     <label>Synopsis</label>
-                    <textarea class="textarea" v-model="form.synopsis" maxlength="280" placeholder="Shown on the start screen before viewers press play"></textarea>
+                    <textarea class="textarea" aria-label="Synopsis" v-model="form.synopsis" maxlength="280" placeholder="Shown on the start screen before viewers press play"></textarea>
                     <span class="hint">{{ form.synopsis.length }}/280</span>
                 </div>
                 <div class="field">
@@ -99,10 +99,10 @@ export const PublishModal = {
                             {{ issue.message }} <button v-if="issue.sceneId" class="link-btn" type="button" @click="fix(issue)">Show me</button>
                         </div>
                         <span v-if="problems.length > 4" class="hint">…and {{ problems.length - 4 }} more in the story check.</span>
-                        <span class="hint">You can still publish; viewers just won't see unfinished choices.</span>
+                        <span class="hint">Viewers will skip unfinished choices if you publish now.</span>
                     </div>
                 </div>
-                <div v-else class="callout callout-good"><icon name="check" /><span>The story check passed. Every path leads somewhere.</span></div>
+                <div v-else class="callout callout-good"><icon name="check" /><span>Story check passed. Preview your paths before sharing.</span></div>
 
                 <div v-if="error" class="callout callout-error"><icon name="error" /><span>{{ error }}</span></div>
 
@@ -112,7 +112,8 @@ export const PublishModal = {
                 </button>
 
                 <div v-if="result" class="result-card">
-                    <h3>Your movie is live</h3>
+                    <h3>{{ localOnly ? 'Your local copy is ready' : 'Your movie is published' }}</h3>
+                    <p v-if="localOnly" class="hint">This link works on this computer while MyaStudio is running. Download the ZIP to share the movie elsewhere.</p>
                     <div class="copy-field">
                         <input class="input" :value="shareUrl" readonly aria-label="Link to your movie" @focus="$event.target.select()">
                         <button class="btn" type="button" @click="copy(shareUrl, 'Link')"><icon name="copy" />Copy</button>
@@ -124,6 +125,7 @@ export const PublishModal = {
                     </div>
                     <details class="collapsible">
                         <summary style="font-size: 11px">Embed on a website</summary>
+                        <p v-if="localOnly" class="hint">Host the unzipped movie and replace the local address with its public URL before embedding.</p>
                         <div class="collapsible-body">
                             <textarea class="code-box" readonly :value="embed" @focus="$event.target.select()"></textarea>
                             <button class="btn btn-sm" type="button" @click="copy(embed, 'Embed code')"><icon name="code" />Copy embed code</button>

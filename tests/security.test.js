@@ -352,10 +352,12 @@ test('project duplicate nulls references that do not survive the copy', () => {
 test('subtitle upload updates the database before removing old captions', () => {
     const body = sliceBetween(server, "app.post('/api/clip/subtitle'", "app.post('/api/clip/subtitle/delete'");
     const updateAt = body.indexOf('UPDATE clips SET subtitle_path = ?');
-    const removeAt = body.indexOf('resolvePublicPath(path.join(__dirname, \'public\'), previousPath)');
+    const removeAt = body.indexOf('removePublicAssetIfUnused(previousPath)');
     assert.ok(updateAt !== -1 && removeAt !== -1 && updateAt < removeAt,
         'old subtitle file must only be removed after the database points at the new one');
-    assert.match(body, /stillReferenced/);
+    const cleanup = sliceBetween(server, 'async function removePublicAssetIfUnused(', 'async function removeUnusedPublicAssets(');
+    assert.match(cleanup, /subtitle_path = \?/);
+    assert.match(cleanup, /usage\.total[\s\S]+return;[\s\S]+fs\.unlink/);
     assert.match(body, /committed = true/);
     assert.match(body, /if \(req\.file && !committed\)/);
 });
@@ -363,10 +365,12 @@ test('subtitle upload updates the database before removing old captions', () => 
 test('subtitle delete clears the database reference before removing the file', () => {
     const body = sliceBetween(server, "app.post('/api/clip/subtitle/delete'", "app.get('/api/story'");
     const updateAt = body.indexOf('UPDATE clips SET subtitle_path = NULL');
-    const removeAt = body.indexOf('resolvePublicPath(path.join(__dirname, \'public\'), previousPath)');
+    const removeAt = body.indexOf('removePublicAssetIfUnused(previousPath)');
     assert.ok(updateAt !== -1 && removeAt !== -1 && updateAt < removeAt,
         'subtitle file must only be removed after the database reference is cleared');
-    assert.match(body, /stillReferenced/);
+    const cleanup = sliceBetween(server, 'async function removePublicAssetIfUnused(', 'async function removeUnusedPublicAssets(');
+    assert.match(cleanup, /subtitle_path = \?/);
+    assert.match(cleanup, /usage\.total[\s\S]+return;[\s\S]+fs\.unlink/);
 });
 
 test('error paths sanitize unexpected server errors', () => {

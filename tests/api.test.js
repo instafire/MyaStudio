@@ -49,8 +49,12 @@ test.before(async () => {
 test.after(async () => {
     for (const name of createdExports) await api('POST', '/api/delete_export', { name }).catch(() => {});
     for (const id of createdProjects) await api('POST', '/api/project/delete', { id }).catch(() => {});
-    if (server) server.kill();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (server && server.exitCode === null && server.signalCode === null) {
+        const closed = new Promise(resolve => server.once('close', resolve));
+        server.kill();
+        await closed;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 4 });
 });
 
 test('sample story: studio data, scene settings, preview, publish and zip', { timeout: 120000 }, async () => {
@@ -198,4 +202,109 @@ test('uploaded video: cut, re-trim, whole-video scene and shot detection', { tim
     const removed = await api('POST', '/api/delete_clip', { projectId: project.id, unique_id: whole.data.clip.unique_id });
     assert.equal(removed.status, 200);
     assert.ok(fs.existsSync(path.join(root, 'public', video.filepath)));
+});
+
+test('a rejected edit and a failed republish keep existing choices and the playable copy', async () => {
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', {});
+    createdProjects.add(projectId);
+    const { data } = await api('GET', '/api/studio/' + projectId);
+    const sceneId = data.project.start_clip_id;
+    assert.equal(data.videos.length, 3);
+    const preview = await api('GET', '/preview/' + projectId + '?scene=' + sceneId + '&decision=0');
+    assert.match(preview.data, /data-decision="0"/);
+    for (const points of [null, Array(13).fill({ choices: [] }), [{ choices: Array(9).fill({ action: 'end' }) }]]) {
+        const invalid = await api('POST', '/api/scene/choices', { projectId, sceneId, points });
+        assert.equal(invalid.status, 400);
+    }
+    assert.deepEqual((await api('GET', '/api/studio/' + projectId)).data.edges, data.edges);
+
+    // A title without Latin letters or ASCII digits should keep its link too.
+    const title = '映画' + String.fromCodePoint(0x4e00 + port);
+    const first = await api('POST', '/api/publish', { projectId, title });
+    assert.equal(first.status, 200);
+    createdExports.add(first.data.exportName);
+    const oldPage = await (await fetch(base + first.data.url)).text();
+    const missing = path.join(root, 'public', data.clips[1].filepath);
+    const held = path.join(tmpDir, 'held.mp4');
+    fs.copyFileSync(missing, held);
+    fs.unlinkSync(missing);
+    try {
+        const failed = await api('POST', '/api/publish', { projectId, title });
+        assert.equal(failed.status, 422);
+        assert.match(failed.data.error, /Missing media/);
+        assert.equal(await (await fetch(base + first.data.url)).text(), oldPage);
+        const copied = new URL('clips/' + path.basename(missing), base + first.data.url);
+        assert.equal((await fetch(copied, { method: 'HEAD' })).status, 200);
+    } finally {
+        fs.copyFileSync(held, missing);
+    }
+    const second = await api('POST', '/api/publish', { projectId, title });
+    assert.equal(second.data.url, first.data.url);
+    const duplicate = await api('POST', '/api/project/duplicate', { id: projectId });
+    createdProjects.add(duplicate.data.project.id);
+    const other = await api('POST', '/api/publish', { projectId: duplicate.data.project.id, title });
+    assert.equal(other.status, 200);
+    createdExports.add(other.data.exportName);
+    assert.notEqual(other.data.url, first.data.url);
+});
+
+test('deleting a project keeps captions used by a copy until its final reference is removed', async () => {
+    const sample = await api('POST', '/api/projects/sample', {});
+    const { projectId } = sample.data;
+    createdProjects.add(projectId);
+    const { data } = await api('GET', '/api/studio/' + projectId);
+    const form = new FormData();
+    form.append('projectId', String(projectId));
+    form.append('unique_id', data.project.start_clip_id);
+    form.append('file', new Blob(['WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n']), 'test.vtt');
+    const subtitle = await api('POST', '/api/clip/subtitle', form);
+    assert.equal(subtitle.status, 200);
+    const file = path.join(root, 'public', subtitle.data.path);
+    const copy = await api('POST', '/api/project/duplicate', { id: projectId });
+    const id = copy.data.project.id;
+    createdProjects.add(id);
+    await api('POST', '/api/project/delete', { id: projectId });
+    assert.ok(fs.existsSync(file));
+    const removed = await api('POST', '/api/clip/subtitle/delete', { projectId: id, unique_id: copy.data.project.start_clip_id });
+    assert.equal(removed.status, 200);
+    assert.equal(fs.existsSync(file), false);
+});
+
+test('regular and chunked audio uploads keep their labels and reject unplayable files', async t => {
+    const { randomUUID, createHash } = require('node:crypto');
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', {});
+    createdProjects.add(projectId);
+    const score = path.join(tmpDir, 'score.wav');
+    execFileSync(ffmpegPath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=0.3', score]);
+    const data = fs.readFileSync(score);
+    const upload = bytes => {
+        const form = new FormData();
+        form.append('projectId', String(projectId));
+        form.append('file', new Blob([bytes], { type: 'application/octet-stream' }), 'First score.wav');
+        return api('POST', '/api/upload', form);
+    };
+    assert.equal((await upload('not a track')).status, 400);
+    const regular = await upload(data);
+    assert.equal(regular.status, 200, JSON.stringify(regular.data));
+    const cleanup = result => {
+        assert.match(result.data.path, /^\/audio\/[a-f0-9-]+\.wav$/);
+        t.after(() => fs.rmSync(path.join(root, 'public', result.data.path), { force: true }));
+    };
+    cleanup(regular);
+    const uploadId = randomUUID();
+    const chunk = new FormData();
+    chunk.append('uploadId', uploadId);
+    chunk.append('totalChunks', '1');
+    chunk.append('chunkIndex', '0');
+    chunk.append('chunkHash', createHash('sha256').update(data).digest('hex'));
+    chunk.append('chunk', new Blob([data]), 'track.part');
+    assert.equal((await api('POST', '/api/upload/chunk', chunk)).status, 200);
+    const chunked = await api('POST', '/api/upload/complete', {
+        projectId, uploadId, fileName: 'Second score.wav', totalSize: data.length, totalChunks: 1
+    });
+    assert.equal(chunked.status, 200, JSON.stringify(chunked.data));
+    cleanup(chunked);
+    const { data: { audio } } = await api('GET', '/api/studio/' + projectId);
+    assert.equal(audio.find(track => track.path === regular.data.path).label, 'First score.wav');
+    assert.equal(audio.find(track => track.path === chunked.data.path).label, 'Second score.wav');
 });

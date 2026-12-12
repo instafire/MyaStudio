@@ -81,7 +81,8 @@ export const Cutter = {
             const el = videoEl.value;
             state.duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : (Number(video.value && video.value.duration) || 0);
             resetRange();
-            if (editing.value) el.currentTime = state.inPoint;
+            el.currentTime = state.inPoint;
+            el.playbackRate = state.rate;
             buildStrip();
         }
 
@@ -137,12 +138,12 @@ export const Cutter = {
             videoEl.value.play().catch(() => {});
         }
         function setIn(t = state.current) {
-            const value = round(clamp(t, 0, state.duration), 0.01);
+            const value = round(clamp(t, 0, Math.max(0, state.duration - 0.2)), 0.01);
             state.inPoint = value;
             if (state.outPoint <= value + 0.2) state.outPoint = clamp(value + Math.max(1, length.value || 5), value + 0.2, state.duration);
         }
         function setOut(t = state.current) {
-            const value = round(clamp(t, 0, state.duration), 0.01);
+            const value = round(clamp(t, 0.2, state.duration), 0.01);
             if (value <= state.inPoint + 0.2) {
                 state.outPoint = clamp(state.inPoint + 0.2, 0, state.duration);
                 if (value < state.inPoint) {
@@ -292,9 +293,11 @@ export const Cutter = {
 
         async function detectShots() {
             if (!video.value || state.detecting) return;
+            const videoId = video.value.id;
             state.detecting = true;
             try {
                 const result = await api.post('/api/video/detect-scenes', { projectId: store.project.id, videoId: video.value.id });
+                if (video.value?.id !== videoId) return;
                 state.cuts = result.cuts || [];
                 if (!state.cuts.length) toast('No clear shot changes found. You can still cut scenes by hand.', 'info');
             } catch (err) {
@@ -341,16 +344,20 @@ export const Cutter = {
         }
 
         async function useWhole() {
-            if (!video.value) return;
+            if (!video.value || state.busy) return;
+            state.busy = true;
             const clip = await wholeVideoScene(video.value, state.name.trim() || videoName(video.value));
+            state.busy = false;
             if (clip) {
                 select(clip.unique_id);
                 close();
             }
         }
 
-        function close() {
+        function close(event) {
+            if (event && state.busy) return;
             if (videoEl.value) videoEl.value.pause();
+            if (scenes.value.length) store.leftTab = 'scenes';
             store.cutter = null;
             store.fitRequest += 1;
         }
@@ -358,12 +365,13 @@ export const Cutter = {
         function onKey(event) {
             const target = event.target;
             const typing = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) && target.type !== 'range';
-            if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+            if (store.dialog || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+            if (event.key === 'Escape') { event.preventDefault(); close(event); return; }
+            if (target?.tagName === 'BUTTON' && [' ', 'Enter'].includes(event.key)) return;
             if (typing) {
                 if (event.key === 'Enter' && target === nameInput.value) { event.preventDefault(); addScene(); }
                 return;
             }
-            if (store.dialog) return;
             const key = event.key;
             if (key === ' ' || key === 'k' || key === 'K') { event.preventDefault(); togglePlay(); }
             else if (key === 'i' || key === 'I') { event.preventDefault(); setIn(); }
@@ -402,7 +410,7 @@ export const Cutter = {
         });
 
         return {
-            store, state, editing, video, existing, length, pxPerSec, timelineWidth, ticks, x, videoEl, scrollEl, timelineEl, nameInput, shotSegments,
+            store, toast, state, editing, video, existing, length, pxPerSec, timelineWidth, ticks, x, videoEl, scrollEl, timelineEl, nameInput, shotSegments,
             onMeta, onTime, onPlay, onPause, togglePlay, seek, step, playSelection, setIn, setOut, setRate,
             onTimelineDown, onTimelineMove, onTimelineUp, addScene, detectShots, makeShotScenes, useWhole, close,
             fmt, fmtPrecise, fmtDuration, sceneName, videoName
@@ -411,20 +419,20 @@ export const Cutter = {
     template: `
     <div class="cutter" role="dialog" aria-modal="true" aria-label="Scene cutter">
         <header class="cutter-top">
-            <button class="icon-btn" type="button" aria-label="Close cutter" title="Close (Esc)" @click="close"><icon name="x" /></button>
+            <button class="icon-btn" type="button" aria-label="Close cutter" title="Close (Esc)" :disabled="state.busy" @click="close"><icon name="x" /></button>
             <h2>{{ editing ? 'Adjust the cut: ' + sceneName(editing) : 'Cut scenes' }}</h2>
-            <select v-if="!editing && store.videos.length > 1" class="select select-sm" style="max-width: 280px" v-model.number="state.videoId" aria-label="Video to cut">
+            <select v-if="!editing && store.videos.length > 1" class="select select-sm" style="max-width: 280px" v-model.number="state.videoId" aria-label="Video to cut" :disabled="state.busy || state.detecting">
                 <option v-for="item in store.videos" :key="item.id" :value="item.id">{{ videoName(item) }}</option>
             </select>
             <span v-else-if="video" class="muted truncate" style="max-width: 320px">{{ videoName(video) }}</span>
             <span class="grow"></span>
             <span class="hint hide-sm" v-if="!editing">Scenes you add appear on the story map.</span>
-            <button class="btn btn-primary" type="button" @click="close"><icon name="check" />Done</button>
+            <button class="btn btn-primary" type="button" :disabled="state.busy" @click="close"><icon name="check" />Done</button>
         </header>
         <div class="cutter-main">
             <div class="cutter-stage">
                 <div class="cutter-video" @click="togglePlay">
-                    <video v-if="video" ref="videoEl" :src="video.filepath" preload="auto" playsinline
+                    <video v-if="video" ref="videoEl" :src="video.filepath" :poster="video.thumbnail" @error="toast('This browser could not play this video. Try an MP4 with H.264 video.', 'error')" preload="auto" playsinline
                         @loadedmetadata="onMeta" @timeupdate="onTime" @play="onPlay" @pause="onPause" @seeked="onTime"></video>
                 </div>
                 <div class="cutter-transport">
@@ -453,7 +461,7 @@ export const Cutter = {
                         <div class="timeline" ref="timelineEl" :style="{ width: timelineWidth + 'px' }"
                             @pointerdown="onTimelineDown" @pointermove="onTimelineMove" @pointerup="onTimelineUp" @pointercancel="onTimelineUp">
                             <div class="tl-ruler">
-                                <span v-for="t in ticks" :key="t" class="tl-tick" :style="{ left: x(t) }">{{ fmt(t) }}</span>
+                                <span v-for="t in ticks" :key="t" class="tl-tick" :style="{ left: x(t) }">{{ Number.isInteger(t) ? fmt(t) : fmtPrecise(t) }}</span>
                             </div>
                             <div class="tl-scenes">
                                 <span v-for="clip in existing" :key="clip.unique_id" class="tl-scene" :class="{ 'is-editing': editing && editing.unique_id === clip.unique_id }"
@@ -502,7 +510,7 @@ export const Cutter = {
                         <p class="hint">Length: <b class="mono" style="color: var(--text)">{{ fmtDuration(length) }}</b>. Drag the blue handles on the timeline, or play the video and press <span class="kbd">I</span> and <span class="kbd">O</span>.</p>
                         <div class="field" v-if="!editing">
                             <label>Scene name</label>
-                            <input ref="nameInput" class="input" v-model="state.name" maxlength="120" placeholder="e.g. The phone rings">
+                            <input ref="nameInput" aria-label="Scene name" class="input" v-model="state.name" maxlength="120" placeholder="e.g. The phone rings">
                         </div>
                         <button class="btn btn-primary btn-block btn-lg" type="button" :disabled="state.busy || length < 0.2" @click="addScene">
                             <span v-if="state.busy" class="spinner"></span>

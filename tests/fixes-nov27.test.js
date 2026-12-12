@@ -116,13 +116,17 @@ test.after(async () => {
     for (const name of createdExports) await api('POST', '/api/delete_export', { name }).catch(() => {});
     for (const id of createdProjects) await api('POST', '/api/project/delete', { id }).catch(() => {});
     for (const file of createdLinearExports) fs.rmSync(file, { force: true });
-    if (server) server.kill();
+    if (server && server.exitCode === null && server.signalCode === null) {
+        const closed = new Promise(resolve => server.once('close', resolve));
+        server.kill();
+        await closed;
+    }
     if (db) await db.close().catch(() => {});
     if (aiSettingsBackup) {
         if (aiSettingsBackup.exists) fs.writeFileSync(aiSettingsPath, aiSettingsBackup.content);
         else fs.rmSync(aiSettingsPath, { force: true });
     }
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 4 });
 });
 
 test('2a: dead clips columns are dropped from an existing database', async () => {

@@ -4,10 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Mya Feed</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        @font-face { font-family: Inter; src: url('/studio/fonts/inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+        @font-face { font-family: 'Space Grotesk'; src: url('/studio/fonts/space-grotesk.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
         :root {
             --bg: #040508;
             --panel: rgba(10, 13, 19, 0.88);
@@ -28,7 +27,7 @@
             height: 100%;
             background: var(--bg);
             color: var(--text);
-            font-family: 'IBM Plex Sans', system-ui, sans-serif;
+            font-family: Inter, system-ui, sans-serif;
             overflow: hidden;
         }
         body::before {
@@ -472,19 +471,15 @@
             } catch (e) { return false; }
         }
 
-        // The API returns absolute player/poster/studio URLs built from
-        // STUDIO_PUBLIC_ORIGIN, which defaults to http://127.0.0.1:3000 when
-        // unset. A viewer loading the feed through a public host cannot reach
-        // that loopback origin, and the feed CSP confines frames and images
-        // to same-origin — so when this page is served from a non-loopback
-        // origin, rewrite loopback origins to the page's own origin. The feed
-        // and the studio are served through the same public host. On
-        // loopback this is a no-op.
+        // The studio and feed have different ports even on localhost.
+        // Both serve exports, so keep embedded movies and posters on the
+        // feed origin and reserve the studio URL for editor links.
         function effectiveUrl(url) {
             if (!url) return null;
             try {
                 var parsed = new URL(url, window.location.href);
-                if (isLoopbackOrigin(parsed.origin) && !isLoopbackOrigin(window.location.origin)) {
+                if (parsed.pathname.startsWith('/exports/') ||
+                    (isLoopbackOrigin(parsed.origin) && !isLoopbackOrigin(window.location.origin))) {
                     return window.location.origin + parsed.pathname + parsed.search + parsed.hash;
                 }
                 return parsed.href;
@@ -702,7 +697,10 @@
                     openStudioTop.href = studioUrlFor();
                     var sameOrder = nextItems.length === items.length &&
                         nextItems.every(function (it, i) { return items[i] && items[i].exportName === it.exportName; });
-                    if (sameOrder) {
+                    // An empty initial response must replace the loading or retry screen.
+                    // Later polls should leave the empty screen (and keyboard focus) intact.
+                    if (sameOrder && !nextItems.length && shell.querySelector('.feed-empty')) return;
+                    if (sameOrder && nextItems.length) {
                         // Same movies: update counts in place, keep scroll position and iframes.
                         nextItems.forEach(function (it) { updateCounts(it.exportName, it); });
                         items = nextItems;

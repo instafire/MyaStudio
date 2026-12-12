@@ -1,7 +1,6 @@
-// Right panel. With nothing selected it shows the movie overview (getting
-// started checklist + story check); with a scene selected it edits that scene.
+// Right panel for movie checks, decision previews and selected scene settings.
 import {
-    store, scenes, mapScenes, analysis, selectedScene, modeOf, endPointOf, momentsOf, select, updateScene,
+    store, scenes, mapScenes, analysis, connectNext, selectedScene, modeOf, endPointOf, momentsOf, select, updateScene,
     saveChoices, setMode, setStart, addChoice, removeChoice, removePoint, addMoment, openPreview, openCutter,
     duplicateScene, deleteScene, removeFromMap, captureThumbnail, uploadSubtitles, removeSubtitles,
     sourceVideoOf, issuesFor, sceneLabel, flagNames, updateProject, uploadFiles, clipById, reachable, ensureOnMap
@@ -24,12 +23,33 @@ const ChoicePointEditor = {
     setup(props) {
         const duration = computed(() => Number(props.clip.duration) || 0);
         const save = () => saveChoices(props.clip.unique_id);
+        const targetClip = choice => clipById.value.get(choice.to);
+        const hasTarget = computed(() => props.point.choices.some(choice => choice.to || choice.action !== 'scene'));
         const targets = computed(() => scenes.value.filter(item => item.unique_id !== props.clip.unique_id));
+        // The last decision is the scene exit. Keep that identity when the
+        // project is reloaded and the server sorts decisions by trigger time.
+        const earliest = computed(() => {
+            if (!props.isEnd) return 0;
+            const times = momentsOf(props.clip).map(moment => moment.time + 0.1);
+            return Math.min(duration.value, Math.max(0, ...times));
+        });
+        const latest = computed(() => {
+            if (props.isEnd) return duration.value;
+            return Math.max(0, (endPointOf(props.clip)?.time ?? duration.value) - 0.1);
+        });
+        const setTime = value => {
+            const time = clamp(value, earliest.value, latest.value);
+            props.point.time = Math.round(time * 100) / 100;
+            save();
+        };
+        const moveTime = event => {
+            setTime(Number(event.target.value));
+            event.target.value = props.point.time;
+        };
         const leadTime = computed({
             get: () => Math.max(0, round(duration.value - props.point.time, 0.1)),
             set: value => {
-                props.point.time = clamp(round(duration.value - (Number(value) || 0), 0.1), 0, duration.value);
-                save();
+                setTime(round(duration.value - (Number(value) || 0), 0.1));
             }
         });
         const customTimer = ref(!TIMER_PRESETS.includes(Number(props.point.timeLimit) || 0));
@@ -64,10 +84,7 @@ const ChoicePointEditor = {
             save();
         };
         const targetValue = choice => (choice.action === 'end' ? '__end' : choice.action === 'dismiss' ? '__dismiss' : (choice.to || ''));
-        const useCurrentTime = () => {
-            props.point.time = clamp(round(props.currentTime, 0.1), 0, duration.value || props.currentTime);
-            save();
-        };
+        const useCurrentTime = () => setTime(round(props.currentTime, 0.1));
         const isFocused = choice => store.selection.choiceKey === choice.key;
         const defaultLabel = computed(() => {
             const choice = props.point.choices.find(item => item.isDefault);
@@ -75,25 +92,29 @@ const ChoicePointEditor = {
         });
         const percent = computed(() => (duration.value ? clamp((props.point.time / duration.value) * 100, 0, 100) : 100));
         return {
-            store, duration, save, targets, leadTime, customTimer, setTimer, setDefault, setTarget, targetValue, useCurrentTime,
+            store, duration, earliest, latest, setTime, moveTime, save, targets, targetClip, hasTarget, openPreview, leadTime, customTimer, setTimer, setDefault, setTarget, targetValue, useCurrentTime,
             isFocused, defaultLabel, percent, TIMER_PRESETS, flagNames, fmtPrecise, fmt, sceneName, addChoice, removeChoice, removePoint
         };
     },
     template: `
     <div class="stack" style="gap: 12px">
         <div class="field">
-            <label>Question <span class="dim" style="text-transform:none; letter-spacing:0; font-weight:500">(optional)</span></label>
-            <input class="input" v-model="point.prompt" placeholder="e.g. What should she do?" maxlength="160" @input="save">
+            <div class="row">
+                <label class="label grow">Question <span class="dim" style="text-transform:none; letter-spacing:0; font-weight:500">(optional)</span></label>
+                <button class="btn btn-sm" :disabled="!hasTarget" type="button" title="Preview from this decision with fresh flags" @click="openPreview(clip.unique_id, point)"><icon name="play" />Test choice</button>
+            </div>
+            <input class="input" aria-label="Choice question" v-model="point.prompt" placeholder="e.g. What should she do?" maxlength="160" @input="save">
         </div>
 
         <div v-for="(choice, index) in point.choices" :key="choice.key" class="choice-card" :class="{ 'is-focused': isFocused(choice), 'is-incomplete': choice.action === 'scene' && !choice.to }" :data-choice="choice.key">
             <div class="choice-top">
                 <span class="choice-num">{{ index + 1 }}</span>
-                <input class="input choice-label-input grow" v-model="choice.label" :placeholder="choice.action === 'dismiss' ? 'Keep watching' : 'Button text, e.g. Open the door'" maxlength="80" @input="save" @focus="store.selection.choiceKey = choice.key">
+                <input class="input choice-label-input grow" v-model="choice.label" :aria-label="'Choice ' + (index + 1) + ' text'" :placeholder="choice.action === 'dismiss' ? 'Keep watching' : 'Button text, e.g. Open the door'" maxlength="80" @input="save" @focus="store.selection.choiceKey = choice.key">
                 <button class="icon-btn icon-btn-sm danger" type="button" title="Remove choice" aria-label="Remove choice" @click="removeChoice(clip, point, choice)"><icon name="trash" /></button>
             </div>
             <div class="choice-target">
-                <span>Goes to</span>
+                <img v-if="targetClip(choice)?.thumbnail" class="target-thumb" :src="targetClip(choice).thumbnail" alt="">
+                <span v-else>Goes to</span>
                 <select class="select select-sm" :value="targetValue(choice)" @change="setTarget(choice, $event.target.value)" :aria-label="'Where choice ' + (index + 1) + ' goes'">
                     <option value="">Pick a scene…</option>
                     <option v-for="target in targets" :key="target.unique_id" :value="target.unique_id">{{ sceneName(target) }}</option>
@@ -129,18 +150,18 @@ const ChoicePointEditor = {
             <div class="timing-line" v-if="isEnd">
                 <icon name="clock" />
                 <span>Choices appear</span>
-                <input class="input input-sm input-time" type="number" min="0" :max="duration" step="0.5" v-model.number="leadTime" style="width: 64px" aria-label="Seconds before the end">
+                <input class="input input-sm input-time" type="number" min="0" :max="duration - earliest" step="0.1" v-model.number="leadTime" @change="$event.target.value = leadTime" style="width: 64px" aria-label="Seconds before the end">
                 <span>sec before the end</span>
             </div>
             <div class="timing-line" v-else>
                 <icon name="clock" />
                 <span>Show choices at</span>
-                <time-field :model-value="point.time" :max="duration" small @update:model-value="value => { point.time = value; save(); }" aria-label="Time the choices appear" />
+                <time-field :model-value="point.time" :max="latest" small @update:model-value="setTime" aria-label="Time the choices appear" />
             </div>
             <div class="timing-bar" :title="'Choices appear at ' + fmtPrecise(point.time)">
                 <div class="fill" :style="{ left: percent + '%' }"></div>
                 <div class="label"><span>0:00</span><span>{{ fmtPrecise(point.time) }}</span><span>{{ fmt(duration) }}</span></div>
-                <input type="range" min="0" :max="duration || 1" step="0.1" :value="point.time" @input="point.time = Number($event.target.value); save()" aria-label="When the choices appear">
+                <input type="range" min="0" :max="duration || 1" step="0.1" :value="point.time" @input="moveTime" aria-label="When the choices appear">
             </div>
             <div class="row" style="justify-content: space-between">
                 <button class="link-btn" type="button" style="font-size: 12px" @click="useCurrentTime">Set to the preview's playhead ({{ fmtPrecise(currentTime) }})</button>
@@ -176,7 +197,9 @@ const SceneInspector = {
         watch(() => props.clip, clip => { name.value = sceneName(clip); currentTime.value = 0; }, { immediate: true });
         watch(() => props.clip && props.clip.name, () => { if (document.activeElement && document.activeElement.classList.contains('name-input')) return; name.value = sceneName(props.clip); });
 
-        const mode = computed(() => modeOf(props.clip));
+        const pickingNext = ref(false);
+        watch(() => props.clip, () => { pickingNext.value = false; });
+        const mode = computed(() => pickingNext.value ? 'continue' : modeOf(props.clip));
         const endPoint = computed(() => endPointOf(props.clip));
         const moments = computed(() => momentsOf(props.clip));
         const source = computed(() => sourceVideoOf(props.clip));
@@ -187,15 +210,18 @@ const SceneInspector = {
         const isReachable = computed(() => reachable.value.has(props.clip.unique_id));
         const canRetrim = computed(() => !!props.clip.source_video_id && !/^FULL:/i.test(props.clip.name || ''));
 
-        const commitName = () => {
+        const commitName = event => {
             const value = name.value.trim();
-            if (!value) { name.value = sceneName(props.clip); return; }
+            if (event.type === 'blur') name.value = value || sceneName(props.clip);
+            if (!value || event.isComposing) return;
             if (value !== props.clip.name) updateScene(props.clip, { name: value });
         };
         const onTime = () => { if (videoEl.value) currentTime.value = videoEl.value.currentTime || 0; };
-        const setNext = value => {
-            updateScene(props.clip, { nextClipId: value || null });
-            if (value) ensureOnMap(value, props.clip);
+        const setNext = async value => {
+            if (!value) return;
+            if (pickingNext.value) await setMode(props.clip, 'continue', value);
+            else connectNext(props.clip, value);
+            pickingNext.value = false;
         };
         const endingTitle = computed({
             get: () => props.clip.ending_title || '',
@@ -219,30 +245,34 @@ const SceneInspector = {
             if (file) uploadSubtitles(props.clip, file);
         };
         const onMusic = event => {
-            const files = event.target.files;
+            const files = Array.from(event.target.files);
             event.target.value = '';
-            if (files && files.length) uploadFiles(files);
+            if (files.length) uploadFiles(files, props.clip);
         };
         const newMoment = () => {
-            addMoment(props.clip);
-            saveChoices(props.clip.unique_id);
+            if (addMoment(props.clip)) saveChoices(props.clip.unique_id);
         };
         const grabFrame = () => captureThumbnail(props.clip, currentTime.value);
         const retrim = () => openCutter(props.clip.source_video_id, props.clip.unique_id);
-        const fixMode = value => setMode(props.clip, value);
+        // Do not discard a working exit just because someone opened the
+        // destination picker. Commit it once they have chosen a scene.
+        const fixMode = value => {
+            pickingNext.value = value === 'continue' && ['choices', 'ending'].includes(modeOf(props.clip));
+            if (!pickingNext.value) setMode(props.clip, value);
+        };
 
         // Scroll the inspector to a choice picked on the map.
         watch(() => store.selection.choiceKey, key => {
             if (!key) return;
             nextTick(() => {
                 const node = document.querySelector(`[data-choice="${key}"]`);
-                if (node) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                if (node) node.scrollIntoView({ block: 'nearest' });
             });
-        });
+        }, { immediate: true });
 
         return {
             store, videoEl, currentTime, name, subtitleInput, musicInput, mode, endPoint, moments, source, isStart, issues, targets,
-            onMap, isReachable, canRetrim, commitName, onTime, setNext, endingTitle, notes, music, muted, onSubtitle, onMusic, newMoment,
+            onMap, isReachable, canRetrim, pickingNext, commitName, onTime, setNext, endingTitle, notes, music, muted, onSubtitle, onMusic, newMoment,
             grabFrame, retrim, fixMode, setStart, openPreview, duplicateScene, deleteScene, removeFromMap, removeSubtitles, select,
             fmt, fmtPrecise, fmtDuration, sceneName, videoName, sceneLabel
         };
@@ -258,7 +288,7 @@ const SceneInspector = {
             <div class="scene-preview">
                 <video ref="videoEl" :key="clip.filepath" :src="clip.filepath" :poster="clip.thumbnail || undefined" controls preload="metadata" playsinline @timeupdate="onTime" @seeked="onTime"></video>
             </div>
-            <input class="name-input" v-model="name" aria-label="Scene name" maxlength="120" @blur="commitName" @keydown.enter.prevent="$event.target.blur()">
+            <input class="name-input" v-model="name" aria-label="Scene name" maxlength="120" @input="commitName" @blur="commitName" @keydown.enter.prevent="$event.target.blur()">
             <div class="scene-meta">
                 <span class="mono">{{ fmtDuration(clip.duration) }}</span>
                 <span v-if="source">from {{ videoName(source) }} <span class="mono">({{ fmtPrecise(clip.start_time || 0) }}–{{ fmtPrecise(clip.end_time || clip.duration) }})</span></span>
@@ -297,18 +327,19 @@ const SceneInspector = {
             <div v-if="mode === 'continue'" class="stack" style="margin-top: 14px">
                 <div class="field">
                     <label>Continue to</label>
-                    <select class="select" :value="clip.next_clip_id || ''" @change="setNext($event.target.value)">
-                        <option value="">Pick a scene…</option>
+                    <select class="select" aria-label="Continue to" :value="clip.next_clip_id || ''" @change="setNext($event.target.value)">
+                        <option value="" disabled>Pick a scene…</option>
                         <option v-for="target in targets" :key="target.unique_id" :value="target.unique_id">{{ sceneName(target) }}</option>
                     </select>
                 </div>
-                <p class="hint">The next scene plays straight away, with no choice. Use this to split long stretches into scenes or to join paths back together.</p>
+                <p v-if="pickingNext" class="hint">Pick a destination to replace the current ending or choices.</p>
+                <p v-else class="hint">The next scene plays automatically. Use this to join paths back together.</p>
             </div>
 
             <div v-if="mode === 'ending'" class="stack" style="margin-top: 14px">
                 <div class="field">
                     <label>Name this ending</label>
-                    <input class="input" v-model.lazy="endingTitle" placeholder="e.g. The Happy Ending" maxlength="80">
+                    <input class="input" v-model="endingTitle" aria-label="Ending name" placeholder="e.g. The Happy Ending" maxlength="80">
                 </div>
                 <p class="hint">Viewers see this on the end screen, along with how many of the movie's endings they've found.</p>
             </div>
@@ -323,7 +354,9 @@ const SceneInspector = {
                         <div class="moment-head"><b style="font-size: 13px">Moment {{ index + 1 }}</b><span class="mono dim">at {{ fmtPrecise(point.time) }}</span></div>
                         <choice-point-editor :clip="clip" :point="point" :current-time="currentTime" />
                     </div>
-                    <button class="btn btn-sm" type="button" @click="newMoment"><icon name="plus" />Add a moment</button>
+                    <p v-if="mode === 'none' || (mode === 'continue' && !clip.next_clip_id)" class="hint">Set how the scene ends above before adding a moment.</p>
+                    <p v-else-if="endPoint && endPoint.time < 0.1" class="hint">Move the final decision later to make room for a moment.</p>
+                    <button v-else class="btn btn-sm" type="button" @click="newMoment"><icon name="plus" />Add a moment</button>
                 </div>
             </details>
         </div>
@@ -335,11 +368,11 @@ const SceneInspector = {
                     <div class="field">
                         <label>Background music</label>
                         <div class="row">
-                            <select class="select select-sm grow" v-model="music">
+                            <select class="select select-sm grow" aria-label="Background music" v-model="music">
                                 <option value="">None</option>
                                 <option v-for="track in store.audio" :key="track.path" :value="track.path">{{ track.label || track.name }}</option>
                             </select>
-                            <button class="btn btn-sm" type="button" @click="musicInput.click()"><icon name="upload" />Add</button>
+                            <button class="btn btn-sm" type="button" aria-label="Add background music to this scene" @click="musicInput.click()"><icon name="upload" />Add</button>
                             <input ref="musicInput" type="file" accept="audio/*" hidden @change="onMusic">
                         </div>
                     </div>
@@ -362,7 +395,7 @@ const SceneInspector = {
             <details class="collapsible" :open="!!clip.notes">
                 <summary>Notes</summary>
                 <div class="collapsible-body">
-                    <textarea class="textarea" v-model.lazy="notes" placeholder="Anything you want to remember about this scene. Viewers never see this." maxlength="1000"></textarea>
+                    <textarea class="textarea" v-model="notes" aria-label="Scene notes" placeholder="Anything you want to remember about this scene. Viewers never see this." maxlength="1000"></textarea>
                 </div>
             </details>
         </div>
@@ -382,45 +415,21 @@ const SceneInspector = {
 const MovieOverview = {
     name: 'MovieOverview',
     setup() {
-        const steps = computed(() => {
-            const result = analysis.value;
-            const hasVideo = store.videos.length > 0 || scenes.value.length > 0;
-            const hasScene = scenes.value.length > 0;
-            const hasStart = !!(store.project && store.project.start_clip_id);
-            const hasChoice = Object.values(store.points).some(list => list.some(point => point.choices.some(choice => choice.to || choice.action === 'end')));
-            const noDeadEnds = hasChoice && !result.issues.some(issue => issue.code === 'dead-end' || issue.code === 'no-target');
-            const list = [
-                { key: 'video', text: 'Upload a video', done: hasVideo, action: () => { store.leftTab = 'media'; if (uploadInput.value) uploadInput.value.click(); } },
-                { key: 'scene', text: 'Cut it into scenes', done: hasScene, action: () => { if (store.videos.length) openCutter(store.videos[0].id); } },
-                { key: 'start', text: 'Choose where the movie starts', done: hasStart, action: () => {} },
-                { key: 'choice', text: 'Add a choice between scenes', done: hasChoice, action: () => {} },
-                { key: 'endings', text: 'Make sure every path ends well', done: noDeadEnds, action: () => {} },
-                { key: 'preview', text: 'Preview your movie', done: store.previewed, action: () => openPreview(null) },
-                { key: 'publish', text: 'Publish and share it', done: store.published.length > 0, action: () => { store.publishOpen = true; } }
-            ];
-            const next = list.find(step => !step.done);
-            if (next) next.next = true;
-            return list;
-        });
-        const doneCount = computed(() => steps.value.filter(step => step.done).length);
-        const uploadInput = ref(null);
-        const onUpload = event => {
-            const files = event.target.files;
-            if (files && files.length) uploadFiles(files);
-            event.target.value = '';
-        };
-        const hints = {
-            start: 'Select a scene on the map and click "Make start".',
-            choice: 'Select a scene, choose "Choices" under "When this scene ends", or drag from a scene\'s + dot to another scene.',
-            endings: 'Every scene should end with choices, continue to another scene, or be marked as an ending.'
+        const decisions = computed(() => scenes.value.flatMap(clip =>
+            (store.points[clip.unique_id] || []).map(point => ({ clip, point }))
+        ));
+        const hasTarget = point => point.choices.some(choice => choice.to || choice.action !== 'scene');
+        const focus = (clip, point) => {
+            select(clip.unique_id, point?.choices[0]?.key);
+            store.mapFocus++;
         };
         const issues = computed(() => analysis.value.issues);
         const fix = issue => {
             if (issue.sceneId) {
                 select(issue.sceneId, issue.choiceId && store.points[issue.sceneId] ? findChoiceKey(issue) : null);
                 store.mapFocus += 1;
-            } else if (issue.code === 'no-scenes') {
-                store.leftTab = store.videos.length ? 'scenes' : 'media';
+            } else if (scenes.value.length) {
+                focus(scenes.value[0]);
             }
         };
         function findChoiceKey(issue) {
@@ -441,53 +450,54 @@ const MovieOverview = {
             select(startScene.value.unique_id);
             store.mapFocus += 1;
         };
-        return { store, steps, doneCount, hints, issues, fix, genre, synopsis, saveDetails, stats, startScene, selectStart, sceneName, openPreview, uploadInput, onUpload };
+        return { store, decisions, hasTarget, focus, fmt, issues, fix, genre, synopsis, saveDetails, stats, startScene, selectStart, sceneName, openPreview };
     },
     template: `
-    <div>
-        <div class="inspector-head">
-            <h2>Movie overview</h2>
-            <p class="hint" style="margin: 4px 0 0">Select a scene on the map to edit it.</p>
-        </div>
-        <div class="panel-section">
+    <div class="overview">
+        <div class="inspector-head"><h2><icon name="sliders" />Movie overview</h2></div>
+        <div class="panel-section" v-if="stats.scenes">
             <div class="stat-grid">
-                <div class="stat"><b>{{ stats.scenes }}</b><span>scenes</span></div>
-                <div class="stat"><b>{{ stats.choices }}</b><span>choices</span></div>
-                <div class="stat"><b>{{ stats.endings }}</b><span>endings</span></div>
+                <div class="stat"><b>{{ stats.scenes }}</b><span>Scenes</span></div>
+                <div class="stat"><b>{{ stats.choices }}</b><span>Choices</span></div>
+                <div class="stat"><b>{{ stats.endings }}</b><span>Endings</span></div>
             </div>
-            <p class="hint" style="margin: 10px 0 0" v-if="startScene">Starts with <button class="link-btn" type="button" @click="selectStart">{{ sceneName(startScene) }}</button></p>
+            <button v-if="startScene" type="button" class="overview-start" @click="selectStart"><icon name="flag" />Starts with <b class="truncate">{{ sceneName(startScene) }}</b><icon name="arrowRight" /></button>
         </div>
-        <div class="panel-section" v-if="doneCount < steps.length">
-            <input ref="uploadInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v" multiple hidden @change="onUpload">
-            <h3 class="section-title">Getting started <span class="count">{{ doneCount }}/{{ steps.length }}</span></h3>
-            <div class="progress-track" style="margin-bottom: 10px"><span :style="{ width: (doneCount / steps.length * 100) + '%' }"></span></div>
-            <div class="checklist">
-                <div v-for="step in steps" :key="step.key" class="check-item" :class="{ 'is-done': step.done, 'is-next': step.next }">
-                    <span class="tick"><icon v-if="step.done" name="check" /></span>
-                    <div class="text">
-                        <div>{{ step.text }}</div>
-                        <div v-if="step.next && hints[step.key]" class="hint" style="text-decoration: none">{{ hints[step.key] }}</div>
-                    </div>
-                    <button v-if="step.next && ['video', 'scene', 'preview', 'publish'].includes(step.key)" class="btn btn-sm" type="button" @click="step.action()">{{ step.key === 'video' ? 'Upload' : step.key === 'scene' ? 'Cut' : step.key === 'preview' ? 'Preview' : 'Publish' }}</button>
-                </div>
-            </div>
-        </div>
-        <div class="panel-section">
-            <h3 class="section-title">Story check <span class="count">{{ issues.length ? issues.length : '' }}</span></h3>
-            <div v-if="!issues.length" class="callout callout-good"><icon name="check" /><span>Every path works. Preview it once more, then publish.</span></div>
+        <div v-if="stats.scenes" class="panel-section">
+            <h3 class="section-title">Story check <span class="count" v-if="issues.length">{{ issues.length }}</span></h3>
+            <div v-if="!issues.length" class="callout callout-good"><icon name="check" /><span>No issues found. Try each path in Preview.</span></div>
             <div v-for="(issue, index) in issues" :key="index" class="issue" :class="'level-' + issue.level">
                 <icon :name="issue.level === 'error' ? 'error' : issue.level === 'warning' ? 'warning' : 'info'" />
                 <span>{{ issue.message }}</span>
-                <button v-if="issue.sceneId" class="btn btn-sm btn-ghost" type="button" @click="fix(issue)">Show</button>
-                <span v-else></span>
+                <button type="button" class="btn btn-sm btn-ghost" @click="fix(issue)">Show</button>
             </div>
+        </div>
+        <div class="panel-section" v-if="decisions.length">
+            <h3 class="section-title">Decisions <span class="count">{{ decisions.length }}</span></h3>
+            <p class="hint">Test any decision with fresh flags, or select it to edit the choices.</p>
+            <div class="decision-row" v-for="{ clip, point } in decisions" :key="clip.unique_id + ':' + point.id">
+                <button class="decision-info" type="button" @click="focus(clip, point)">
+                    <span class="truncate">{{ point.prompt || sceneName(clip) }}</span>
+                    <small class="truncate">{{ sceneName(clip) }} · {{ fmt(point.time) }}<template v-if="point.timeLimit"> · {{ point.timeLimit }}s timer</template></small>
+                </button>
+                <button type="button" class="icon-btn" :disabled="!hasTarget(point)" :aria-label="'Test decision in ' + sceneName(clip)" title="Test decision" @click="openPreview(clip.unique_id, point)"><icon name="play" /></button>
+            </div>
+        </div>
+        <div class="panel-section" v-else>
+            <h3 class="section-title">Building a story</h3>
+            <ol class="guide-steps">
+                <li><icon name="scissors" /><span>Cut a scene for each path viewers can take.</span></li>
+                <li><icon name="branch" /><span>Select a scene and choose <b>Choices</b>. Connect each option to its destination.</span></li>
+                <li><icon name="star" /><span>Mark the last scene of each path as an <b>Ending</b>.</span></li>
+            </ol>
+            <button class="btn btn-sm" @click="store.helpOpen = true"><icon name="help" />Studio guide</button>
         </div>
         <div class="panel-section">
             <details class="collapsible">
                 <summary>Movie details</summary>
                 <div class="collapsible-body">
-                    <div class="field"><label>Genre</label><input class="input" v-model="genre" maxlength="48" placeholder="e.g. Mystery" @change="saveDetails"></div>
-                    <div class="field"><label>Synopsis</label><textarea class="textarea" v-model="synopsis" maxlength="280" placeholder="One or two lines that make people want to watch" @change="saveDetails"></textarea><span class="hint">{{ synopsis.length }}/280 · shown on the movie's start screen</span></div>
+                    <div class="field"><label>Genre</label><input class="input" v-model="genre" aria-label="Genre" maxlength="48" placeholder="e.g. Mystery" @change="saveDetails"></div>
+                    <div class="field"><label>Synopsis</label><textarea class="textarea" v-model="synopsis" aria-label="Synopsis" maxlength="280" placeholder="One or two lines that make people want to watch" @change="saveDetails"></textarea><span class="hint">{{ synopsis.length }}/280 · shown on the movie's start screen</span></div>
                 </div>
             </details>
         </div>
@@ -498,14 +508,18 @@ export const Inspector = {
     name: 'Inspector',
     components: { SceneInspector, MovieOverview },
     setup() {
+        const panel = ref(null);
+        watch(() => store.selection.sceneId, () => {
+            if (panel.value) panel.value.scrollTop = 0;
+        }, { flush: 'post' });
         const closeDrawer = () => {
             store.mobilePanel = null;
             select(null);
         };
-        return { store, selectedScene, flagNames, closeDrawer };
+        return { store, selectedScene, flagNames, closeDrawer, panel };
     },
     template: `
-    <aside class="inspector" aria-label="Inspector">
+    <aside class="inspector" ref="panel" aria-label="Inspector">
         <div class="drawer-close"><button class="btn btn-sm btn-ghost" type="button" @click="closeDrawer"><icon name="x" />Close</button></div>
         <datalist id="mya-flags"><option v-for="flag in flagNames" :key="flag" :value="flag"></option></datalist>
         <scene-inspector v-if="selectedScene" :key="selectedScene.unique_id" :clip="selectedScene" />

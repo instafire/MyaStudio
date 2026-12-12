@@ -17,10 +17,11 @@ export const HelpModal = {
             <div class="box">Next scene<small>or an ending</small></div>
         </div>
         <div class="help-terms">
-            <div><b>Media</b><span>The videos (and music) you upload. Nothing leaves your computer until you publish.</span></div>
+            <div><b>Media</b><span>Your videos and music stay on this computer. Publishing builds a local player you can download as a ZIP.</span></div>
             <div><b>Scene</b><span>A part of a video, cut in the cutter. Each scene is a card on the story map.</span></div>
             <div><b>Start scene</b><span>Where the movie begins. The first scene you cut becomes the start automatically.</span></div>
-            <div><b>Choices</b><span>Buttons that appear near the end of a scene. Each one leads to another scene, or ends the movie. Add a countdown and a default pick, Netflix style.</span></div>
+            <div><b>Choices</b><span>Offer a decision during a scene or at the end. You can add a countdown and pick what happens when time runs out.</span></div>
+            <div><b>Test choice</b><span>Jump straight to a decision with no flags set. Use Preview from the start to check paths that depend on earlier answers.</span></div>
             <div><b>Continue</b><span>The scene flows straight into another one, with no choice. Good for joining paths back together.</span></div>
             <div><b>Ending</b><span>A scene that finishes the movie. Name your endings; viewers see how many they've found.</span></div>
             <div><b>Come back here</b><span>A choice that takes a short detour, then returns to the scene it came from.</span></div>

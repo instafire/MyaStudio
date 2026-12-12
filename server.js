@@ -12,6 +12,7 @@ const ffprobeStatic = require('ffprobe-static');
 const multer = require('multer');
 const { buildPlayerPageHtml, PLAYER_ASSET_FILES } = require('./lib/published-player');
 const storyLib = require('./lib/story');
+const { sampleMovie } = require('./lib/sample');
 const storyCore = require('./public/player/story-core.js');
 const { writeZip, listFiles } = require('./lib/zip');
 const { srtToVtt, looksLikeValidCues } = require('./lib/subtitles');
@@ -119,6 +120,7 @@ feedApp.use((req, res, next) => {
     next();
 });
 feedApp.use(express.static(path.join(__dirname, 'public', 'feed')));
+feedApp.use('/studio/fonts', express.static(path.join(__dirname, 'public', 'studio', 'fonts')));
 // Published exports are self-contained public folders. The feed page rewrites
 // loopback player/poster URLs to the feed's own origin, so the feed app must
 // serve them too — otherwise every player iframe 404s ("Cannot GET /exports/...").
@@ -138,6 +140,8 @@ let db;
     await db.exec(`CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, theme_color TEXT DEFAULT '#3b82f6', genre TEXT DEFAULT 'Interactive story', synopsis TEXT DEFAULT '', created_at DATETIME DEFAULT CURRENT_TIMESTAMP);`);
     await db.exec(`CREATE TABLE IF NOT EXISTS videos (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, filename TEXT, filepath TEXT, thumbnail TEXT, duration REAL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);`);
     
+    await db.exec('CREATE TABLE IF NOT EXISTS audio_labels (filepath TEXT PRIMARY KEY, filename TEXT NOT NULL)');
+
     // Clips Table
     await db.exec(`CREATE TABLE IF NOT EXISTS clips (id INTEGER PRIMARY KEY AUTOINCREMENT, unique_id TEXT UNIQUE, project_id INTEGER, name TEXT, filepath TEXT, thumbnail TEXT, source_video_id INTEGER, duration REAL, start_time REAL DEFAULT 0, end_time REAL, timeout_to_id TEXT, timeout_seconds REAL, bg_music TEXT, mute_audio INTEGER DEFAULT 0, is_event_clip INTEGER DEFAULT 0, x REAL DEFAULT 0, y REAL DEFAULT 0, builder_visible INTEGER DEFAULT 0);`);
     
@@ -179,24 +183,25 @@ let db;
     await reconcileMediaRecords();
     await reconcilePublishedMovies();
     
-    const proj = await db.get('SELECT * FROM projects');
-    if(!proj) await db.run("INSERT INTO projects (title) VALUES ('Default Project')");
+    // Keep legacy project-1 media accessible, but don't seed empty libraries.
+    const legacy = await db.get('SELECT 1 FROM videos WHERE project_id = 1 UNION SELECT 1 FROM clips WHERE project_id = 1 LIMIT 1');
+    if (legacy) await db.run("INSERT OR IGNORE INTO projects (id, title) VALUES (1, 'Default Project')");
     console.log("MyaStudio Ready");
 })();
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        const dest = file.mimetype.startsWith('audio') ? 'public/audio' : 'public/videos';
+        const dest = file.media.kind === 'audio' ? 'public/audio' : 'public/videos';
         cb(null, path.join(__dirname, dest));
     },
-    filename: (req, file, cb) => cb(null, Date.now() + path.extname(file.originalname))
+    filename: (req, file, cb) => cb(null, uuidv4() + file.media.ext)
 });
 const upload = multer({
     storage,
     limits: { fileSize: 1024 * 1024 * 800 },
     fileFilter: (req, file, cb) => {
         try {
-            security.validateMediaUpload(file);
+            file.media = security.validateMediaUpload(file);
             cb(null, true);
         } catch (err) {
             cb(err);
@@ -205,7 +210,7 @@ const upload = multer({
 });
 const subtitleStorage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, path.join(__dirname, 'public', 'subtitles')),
-    filename: (req, file, cb) => cb(null, Date.now() + '.vtt')
+    filename: (req, file, cb) => cb(null, uuidv4() + '.vtt')
 });
 const subtitleUpload = multer({
     storage: subtitleStorage,
@@ -286,7 +291,8 @@ function buildInsertStatement(table, row, overrides = {}, omitKeys = []) {
 
 function safeExportFolderName(title) {
     const base = String(title || '').replace(/[^a-z0-9]/gi, '_').toLowerCase().replace(/_+/g, '_').replace(/^_|_$/g, '');
-    return base || `movie_${Date.now()}`;
+    // Non-Latin titles need a stable URL across multiple publishes too.
+    return base || 'movie_' + crypto.createHash('sha256').update(String(title)).digest('hex').slice(0, 12);
 }
 
 function buildDuplicateProjectTitle(title, existingTitles = []) {
@@ -1187,6 +1193,9 @@ async function reconcilePublishedMovies() {
 async function removePublicAssetIfUnused(webPath) {
     const normalized = String(webPath || '').trim();
     if (!normalized) return;
+    // Imported metadata may contain stale references. Only individual files
+    // inside managed media folders can ever be removed by this helper.
+    if (!/^\/(?:videos|clips|thumbnails|audio|subtitles)\/[^/\\:]+\.[a-z0-9]+$/i.test(normalized)) return;
     let absPath;
     try {
         absPath = security.resolvePublicPath(path.join(__dirname, 'public'), normalized);
@@ -1196,11 +1205,13 @@ async function removePublicAssetIfUnused(webPath) {
     const usage = await db.get(
         `SELECT
             (SELECT COUNT(*) FROM videos WHERE filepath = ? OR thumbnail = ?) +
-            (SELECT COUNT(*) FROM clips WHERE filepath = ? OR thumbnail = ? OR bg_music = ?) AS total`,
-        [normalized, normalized, normalized, normalized, normalized]
+            (SELECT COUNT(*) FROM clips WHERE filepath = ? OR thumbnail = ? OR bg_music = ? OR subtitle_path = ?) +
+            (SELECT COUNT(*) FROM edges WHERE thumbnail = ?) AS total`,
+        Array(7).fill(normalized)
     );
     if (toFiniteNumber(usage && usage.total, 0) > 0) return;
-    await fs.remove(absPath);
+    await fs.unlink(absPath).catch(err => { if (err.code !== 'ENOENT') throw err; });
+    if (normalized.startsWith('/audio/')) await db.run('DELETE FROM audio_labels WHERE filepath = ?', [normalized]);
 }
 
 async function removeUnusedPublicAssets(paths) {
@@ -1218,6 +1229,7 @@ app.use('/api', (req, res, next) => {
     res.on('finish', () => {
         if (res.statusCode >= 400 || !db) return;
         const body = req.body || {};
+        if (req.originalUrl.startsWith('/api/analytics/')) return;
         const fromProjectRoute = /^\/project\/(rename|settings|start_clip|update)$/.test(req.path) ? body.id : null;
         const projectId = Number(body.projectId || fromProjectRoute || 0);
         if (Number.isInteger(projectId) && projectId > 0) {
@@ -1310,14 +1322,16 @@ app.get('/api/projects', async (req, res) => {
                     (SELECT COUNT(*) FROM videos WHERE project_id = ?) AS video_count,
                     (SELECT COUNT(*) FROM clips WHERE project_id = ?) AS clip_count,
                     (SELECT COUNT(*) FROM clips WHERE project_id = ? AND name NOT LIKE 'FULL:%') AS scene_count,
+                    (SELECT COUNT(*) FROM published_movies WHERE project_id = ?) AS published_count,
                     (SELECT COUNT(*) FROM edges WHERE project_id = ?) AS edge_count,
                     (SELECT COUNT(*) FROM clips WHERE project_id = ? AND COALESCE(favorite, 0) = 1) AS favorite_count,
                     (SELECT thumbnail FROM clips WHERE project_id = ? AND thumbnail IS NOT NULL AND thumbnail != '' ORDER BY CASE WHEN unique_id = ? THEN 0 ELSE 1 END, id ASC LIMIT 1) AS poster
                 `,
-                [project.id, project.id, project.id, project.id, project.id, project.id, project.start_clip_id || '']
+                [project.id, project.id, project.id, project.id, project.id, project.id, project.id, project.start_clip_id || '']
             );
             enriched.push({
                 ...project,
+                published_count: stats.published_count,
                 video_count: toFiniteNumber(stats && stats.video_count, 0),
                 clip_count: toFiniteNumber(stats && stats.clip_count, 0),
                 scene_count: toFiniteNumber(stats && stats.scene_count, 0),
@@ -1396,72 +1410,64 @@ app.post('/api/projects', async (req, res) => {
     }
 });
 
-// One-click sample story: generates three tiny ffmpeg clips and wires a
-// two-choice branching demo so new users can try the editor instantly.
+// Previewing the bundled movie never creates a project or modifies viewer stats.
+app.get('/preview/sample', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('html').send(buildPlayerPageHtml({
+        story: storyLib.buildStory(sampleMovie()), assetBase: '/player/',
+        mode: 'preview', storageKey: 'sample', manifest: false
+    }));
+});
+
 app.post('/api/projects/sample', async (req, res) => {
     const createdFiles = [];
     try {
         ensureDbReady();
-        const title = String((req.body && req.body.title) || 'Sample: The Two Doors').slice(0, 80) || 'Sample: The Two Doors';
-        const projectResult = await db.run(
-            'INSERT INTO projects (title, genre, synopsis) VALUES (?, ?, ?)',
-            [title, 'Interactive story', 'A tiny generated demo: stand in the hallway and pick a door.']
-        );
-        const projectId = projectResult.lastID;
-
-        const scenes = [
-            { name: 'The Hallway', hue: 210, dur: 8 },
-            { name: 'The Red Door', hue: 350, dur: 5, ending: 'Through the Red Door' },
-            { name: 'The Garden', hue: 110, dur: 5, ending: 'The Secret Garden' }
-        ];
-        const clipIds = [];
-        let x = 120;
-        for (const scene of scenes) {
-            const clipId = uuidv4();
-            const filename = `sample_${clipId}.mp4`;
-            const outPath = path.join(__dirname, 'public/clips', filename);
-            // NOTE: built with execFile (not fluent-ffmpeg) because fluent-ffmpeg's
-            // capability check misparses newer ffmpeg `-formats` output and
-            // wrongly rejects the lavfi input format.
-            await new Promise((resolve, reject) => {
-                execFile(ffmpegStatic, [
-                    '-hide_banner', '-loglevel', 'error',
-                    '-f', 'lavfi', '-i', `testsrc2=s=1280x720:d=${scene.dur}:r=30`,
-                    '-vf', `hue=h=${scene.hue}`,
-                    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
-                    '-movflags', '+faststart',
-                    '-y', outPath
-                ], (err) => err ? reject(err) : resolve());
-            });
-            createdFiles.push(outPath);
-            const thumbnail = await generateThumbnail(outPath, filename);
-            const webPath = `/clips/${filename}`;
-            const position = clipIds.length === 0 ? { x: 80, y: 200 } : { x: 460, y: clipIds.length === 1 ? 60 : 340 };
-            await db.run(
-                'INSERT INTO clips (unique_id, project_id, name, filepath, thumbnail, source_video_id, duration, start_time, end_time, x, y, builder_visible, is_ending, ending_title) VALUES (?, ?, ?, ?, ?, NULL, ?, 0, ?, ?, ?, 1, ?, ?)',
-                [clipId, projectId, scene.name, webPath, thumbnail, scene.dur, scene.dur, position.x, position.y, scene.ending ? 1 : 0, scene.ending || null]
-            );
-            clipIds.push(clipId);
-            x += 420;
+        const { project, clips, edges } = sampleMovie(() => uuidv4());
+        const title = String(req.body?.title || project.title).trim().slice(0, 120) || project.title;
+        // Each copy has real source videos, so the cutter and re-trim tools work too.
+        for (const clip of clips) {
+            for (const field of ['filepath', 'thumbnail']) {
+                const folder = field === 'filepath' ? 'videos' : 'thumbnails';
+                const source = path.join(__dirname, 'public', clip[field]);
+                clip[field] = '/' + folder + '/sample_' + clip.unique_id + path.extname(source);
+                const dest = path.join(__dirname, 'public', clip[field]);
+                createdFiles.push(dest);
+                await fs.copyFile(source, dest);
+            }
         }
-
-        // The hallway asks its question for the last 4 seconds with a
-        // 10-second timer; the garden is picked if the viewer doesn't choose.
-        const logicId = `point_${uuidv4()}`;
-        const choices = [
-            { label: 'Open the red door', to: clipIds[1], isDefault: 0 },
-            { label: 'Step into the garden', to: clipIds[2], isDefault: 1 }
-        ];
-        for (const choice of choices) {
-            await db.run(
-                'INSERT INTO edges (project_id, from_id, to_id, label, text_color, trigger_time, logic_id, return_to_main, set_var, req_var, action_type, time_limit, is_default, prompt) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?, ?, ?)',
-                [projectId, clipIds[0], choice.to, choice.label, '#ffffff', 4.0, logicId, 'target', 10, choice.isDefault, 'Which way do you go?']
+        await db.exec('BEGIN IMMEDIATE TRANSACTION');
+        let projectId;
+        try {
+            const result = await db.run(
+                'INSERT INTO projects (title, genre, synopsis, start_clip_id, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)',
+                [title, project.genre, project.synopsis, project.start_clip_id]
             );
+            projectId = result.lastID;
+            for (const clip of clips) {
+                const video = await db.run(
+                    'INSERT INTO videos (project_id, filename, filepath, thumbnail, duration) VALUES (?, ?, ?, ?, ?)',
+                    [projectId, clip.name + '.mp4', clip.filepath, clip.thumbnail, clip.duration]
+                );
+                const insert = buildInsertStatement('clips', clip, {
+                    project_id: projectId, source_video_id: video.lastID,
+                    start_time: 0, end_time: clip.duration, builder_visible: 1
+                }, ['key']);
+                await db.run(insert.sql, insert.values);
+            }
+            for (const edge of edges) {
+                const insert = buildInsertStatement('edges', edge, { project_id: projectId, text_color: '#ffffff' }, ['id']);
+                await db.run(insert.sql, insert.values);
+            }
+            await db.exec('COMMIT');
+        } catch (err) {
+            await db.exec('ROLLBACK');
+            throw err;
         }
-        await db.run('UPDATE projects SET start_clip_id = ? WHERE id = ?', [clipIds[0], projectId]);
+        createdFiles.length = 0;
         res.json({ success: true, projectId });
     } catch (err) {
-        for (const f of createdFiles) { try { await fs.unlink(f); } catch (e) {} }
+        for (const file of createdFiles) await fs.unlink(file).catch(() => {});
         sendApiError(res, err, 'Could not build sample story');
     }
 });
@@ -1548,7 +1554,7 @@ app.post('/api/project/rename', async (req, res) => {
         ensureDbReady();
         const id = parseRequiredId(req.body && req.body.id, 'id');
         const title = ensureName(req.body && req.body.title, 'Project title is required');
-        const result = await db.run('UPDATE projects SET title = ? WHERE id = ?', [title, id]);
+        const result = await db.run('UPDATE projects SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [title, id]);
         if (!result || result.changes === 0) return res.status(404).json({ error: 'Project not found' });
         res.json({ success: true });
     } catch (err) {
@@ -1566,7 +1572,7 @@ app.post('/api/project/delete', async (req, res) => {
         const projectClips = await db.all('SELECT * FROM clips WHERE project_id = ?', [id]);
         const assetPaths = [
             ...projectVideos.flatMap(video => [video.filepath, video.thumbnail]),
-            ...projectClips.flatMap(clip => [clip.filepath, clip.thumbnail, clip.bg_music])
+            ...projectClips.flatMap(clip => [clip.filepath, clip.thumbnail, clip.bg_music, clip.subtitle_path])
         ];
 
         await db.exec('BEGIN IMMEDIATE TRANSACTION');
@@ -1639,7 +1645,7 @@ app.post('/api/clip/builder', async (req, res) => {
 });
 
 // --- STATS ROUTES ---
-app.post('/api/analytics/track', async (req, res) => {
+async function trackChoice(req, res) {
     try {
         ensureDbReady();
         const projectId = parseRequiredId(req.body && req.body.projectId, 'projectId');
@@ -1651,7 +1657,9 @@ app.post('/api/analytics/track', async (req, res) => {
     } catch (err) {
         sendApiError(res, err);
     }
-});
+}
+app.post('/api/analytics/track', trackChoice);
+feedApp.post('/api/analytics/track', trackChoice);
 app.get('/api/analytics/:projectId', async (req, res) => {
     try {
         const projectId = parseRequiredId(req.params && req.params.projectId, 'projectId');
@@ -1695,12 +1703,19 @@ app.get('/api/exports', async (req, res) => {
         res.json(builds.reverse());
     } catch (e) { res.json([]); }
 });
+const activeExports = new Set();
 app.post('/api/delete_export', async (req, res) => {
     try {
         const raw = String(req.body.name || '');
         if (!security.validateExportName(raw)) return res.status(400).json({ error: 'Invalid export name' });
-        await fs.remove(path.join(__dirname, 'public/exports', raw));
-        await db.run('DELETE FROM published_movies WHERE export_name = ?', [raw]);
+        if (activeExports.has(raw.toLowerCase())) throw createHttpError('This movie is being published. Try again shortly.', 409);
+        activeExports.add(raw.toLowerCase());
+        try {
+            await fs.remove(path.join(__dirname, 'public/exports', raw));
+            await db.run('DELETE FROM published_movies WHERE export_name = ?', [raw]);
+        } finally {
+            activeExports.delete(raw.toLowerCase());
+        }
         res.json({ success: true });
     } catch (err) {
         sendApiError(res, err);
@@ -1709,15 +1724,25 @@ app.post('/api/delete_export', async (req, res) => {
 
 // Shared post-upload processing for both single-shot and chunked uploads:
 // duration probe, thumbnail, videos row + auto-created FULL clip.
-async function finalizeUploadedMedia({ absPath, filename, originalname, mimetype, projectId }) {
+async function finalizeUploadedMedia({ absPath, filename, originalname, kind, projectId }) {
     ensureDbReady();
     const project = await db.get('SELECT id FROM projects WHERE id = ?', [projectId]);
     if (!project) {
         await fs.remove(absPath).catch(() => {});
         throw createHttpError('Project not found', 404);
     }
-    if (String(mimetype || '').startsWith('audio')) {
-        return { success: true, type: 'audio', path: `/audio/${filename}`, name: originalname };
+    if (kind === 'audio') {
+        // A browser may send a perfectly good track as application/octet-stream.
+        // Both upload paths use the validated extension and verify its audio stream.
+        const webPath = '/audio/' + filename;
+        try {
+            if (!await probeHasAudio(absPath)) throw createHttpError('This file has no playable audio track.', 400);
+            await db.run('INSERT INTO audio_labels (filepath, filename) VALUES (?, ?)', [webPath, originalname]);
+            return { success: true, type: 'audio', path: webPath, name: originalname };
+        } catch (err) {
+            await fs.unlink(absPath).catch(() => {});
+            throw err;
+        }
     }
     // A failed probe/thumbnail/insert leaves an unreferenced file behind;
     // remove it so invalid media never accumulates in the media library.
@@ -1752,7 +1777,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
             absPath: req.file.path,
             filename: req.file.filename,
             originalname: req.file.originalname,
-            mimetype: req.file.mimetype,
+            kind: req.file.media.kind,
             projectId
         });
         res.json(out);
@@ -1878,7 +1903,7 @@ app.post('/api/upload/complete', async (req, res) => {
             throw err;
         }
         const ext = validated.ext;
-        const filename = Date.now() + ext;
+        const filename = uuidv4() + ext;
         const isAudio = validated.kind === 'audio';
         const destDir = path.join(__dirname, 'public', isAudio ? 'audio' : 'videos');
         await fs.ensureDir(destDir);
@@ -1890,7 +1915,7 @@ app.post('/api/upload/complete', async (req, res) => {
             absPath,
             filename,
             originalname: fileName,
-            mimetype: String(body.mimeType || ''),
+            kind: validated.kind,
             projectId
         });
         res.json(out);
@@ -1909,7 +1934,7 @@ app.get('/api/videos', async (req, res) => {
         sendApiError(res, err);
     }
 });
-app.get('/api/audio', async (req, res) => { try{ const files = await fs.readdir(path.join(__dirname, 'public/audio')); res.json(files.map(f => ({ name: f, path: `/audio/${f}` }))); }catch(e){res.json([])} });
+app.get('/api/audio', async (req, res) => res.json(await listAudioLibrary()));
 
 app.post('/api/delete_video', async (req, res) => { 
     try {
@@ -1923,7 +1948,7 @@ app.post('/api/delete_video', async (req, res) => {
             const assetPaths = [
                 vid.filepath,
                 vid.thumbnail,
-                ...relatedClips.flatMap(clip => [clip.filepath, clip.thumbnail, clip.bg_music])
+                ...relatedClips.flatMap(clip => [clip.filepath, clip.thumbnail, clip.bg_music, clip.subtitle_path])
             ];
 
             await db.exec('BEGIN IMMEDIATE TRANSACTION');
@@ -2209,7 +2234,7 @@ app.post('/api/delete_clip', async (req, res) => {
         if (String(clip.name || '').startsWith('FULL:')) {
             return res.status(400).json({ error: 'Use delete video for source clips' });
         }
-        const assetPaths = [clip.filepath, clip.thumbnail, clip.bg_music];
+        const assetPaths = [clip.filepath, clip.thumbnail, clip.bg_music, clip.subtitle_path];
         await db.exec('BEGIN IMMEDIATE TRANSACTION');
         try {
             await db.run('DELETE FROM clips WHERE unique_id = ? AND project_id = ?', [uniqueId, safeProjectId]);
@@ -2447,12 +2472,7 @@ app.post('/api/clip/subtitle', subtitleUpload.single('file'), async (req, res) =
         // new file, only when no clip still references them, and only inside
         // the media library.
         if (previousPath && previousPath !== webPath) {
-            const stillReferenced = await db.get('SELECT COUNT(*) AS total FROM clips WHERE subtitle_path = ?', [previousPath]);
-            if (toFiniteNumber(stillReferenced && stillReferenced.total, 0) === 0) {
-                try {
-                    await fs.remove(security.resolvePublicPath(path.join(__dirname, 'public'), previousPath));
-                } catch (_) { /* stale path: database is already consistent */ }
-            }
+            await removePublicAssetIfUnused(previousPath).catch(() => {});
         }
         res.json({ success: true, path: webPath });
     } catch (err) {
@@ -2473,14 +2493,7 @@ app.post('/api/clip/subtitle/delete', async (req, res) => {
         // database is already consistent and the file is just orphaned.
         const previousPath = existing.subtitle_path || null;
         await db.run('UPDATE clips SET subtitle_path = NULL WHERE unique_id = ? AND project_id = ?', [clipId, safeProjectId]);
-        if (previousPath) {
-            const stillReferenced = await db.get('SELECT COUNT(*) AS total FROM clips WHERE subtitle_path = ?', [previousPath]);
-            if (toFiniteNumber(stillReferenced && stillReferenced.total, 0) === 0) {
-                try {
-                    await fs.remove(security.resolvePublicPath(path.join(__dirname, 'public'), previousPath));
-                } catch (_) { /* stale path: database is already consistent */ }
-            }
-        }
+        if (previousPath) await removePublicAssetIfUnused(previousPath).catch(() => {});
         res.json({ success: true });
     } catch (err) {
         sendApiError(res, err);
@@ -2809,7 +2822,7 @@ app.post('/api/clips/batch_delete', async (req, res) => {
         await db.exec('BEGIN IMMEDIATE TRANSACTION');
         try {
             for (const clip of deletable) {
-                assetPaths.push(clip.filepath, clip.thumbnail, clip.bg_music);
+                assetPaths.push(clip.filepath, clip.thumbnail, clip.bg_music, clip.subtitle_path);
                 await db.run('DELETE FROM clips WHERE unique_id = ? AND project_id = ?', [clip.unique_id, safeProjectId]);
                 await cleanupClipReferences(clip.unique_id);
             }
@@ -3336,9 +3349,11 @@ async function getSceneOrThrow(projectId, sceneId) {
 async function listAudioLibrary() {
     try {
         const files = await fs.readdir(path.join(__dirname, 'public/audio'));
+        const rows = await db.all('SELECT filepath, filename FROM audio_labels');
+        const labels = new Map(rows.map(row => [row.filepath, row.filename]));
         return files
             .filter(name => security.AUDIO_EXTENSIONS.has(path.extname(name).toLowerCase()))
-            .map(name => ({ name, path: `/audio/${name}` }));
+            .map(name => ({ name, path: '/audio/' + name, label: labels.get('/audio/' + name) || name }));
     } catch (_) {
         return [];
     }
@@ -3460,7 +3475,9 @@ app.post('/api/scene/choices', async (req, res) => {
         const clip = await getSceneOrThrow(project.id, body.sceneId);
         const projectClips = await db.all('SELECT unique_id FROM clips WHERE project_id = ?', [project.id]);
         const clipIds = new Set(projectClips.map(row => row.unique_id));
-        const rawPoints = Array.isArray(body.points) ? body.points.slice(0, 12) : [];
+        if (!Array.isArray(body.points)) throw createHttpError('Choice points are required', 400);
+        if (body.points.length > 12) throw createHttpError('A scene can have up to 12 choice moments.', 400);
+        const rawPoints = body.points;
         const usedIds = new Set();
         const points = rawPoints.map(point => {
             const safe = point || {};
@@ -3469,7 +3486,10 @@ app.post('/api/scene/choices', async (req, res) => {
             usedIds.add(id);
             const timeLimit = toFiniteNumber(safe.timeLimit, 0);
             let defaultTaken = false;
-            const choices = (Array.isArray(safe.choices) ? safe.choices : []).slice(0, 8).map(choice => {
+            if (!Array.isArray(safe.choices) || safe.choices.length > 8) {
+                throw createHttpError('Provide up to 8 choices per moment.', 400);
+            }
+            const choices = safe.choices.map(choice => {
                 const item = choice || {};
                 const action = ['scene', 'end', 'next', 'dismiss'].includes(String(item.action || 'scene')) ? String(item.action || 'scene') : 'scene';
                 const target = action === 'scene' && clipIds.has(String(item.to || '')) ? String(item.to) : null;
@@ -3655,6 +3675,7 @@ app.get('/preview/:projectId', async (req, res) => {
             mode: 'preview',
             storageKey: `project_${project.id}`,
             startSceneId: story.scenes.some(scene => scene.id === requestedStart) ? requestedStart : '',
+            decisionIndex: requestedStart ? Number(req.query.decision) : -1,
             manifest: false
         });
         res.setHeader('Cache-Control', 'no-store');
@@ -3686,10 +3707,47 @@ app.get('/api/exports/:name/zip', async (req, res) => {
 });
 
 // --- PUBLISH ENGINE ---
+// A name belongs to one project. Reuse its link on republish, and avoid
+// overwriting unrelated folders, including copies discovered at startup.
+async function reserveExport(title, projectId) {
+    let base = safeExportFolderName(title);
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base = 'movie_' + base;
+    for (let index = 0; ; index++) {
+        const name = index === 0 ? base : base + '_' + projectId + (index > 1 ? '_' + index : '');
+        const row = await db.get('SELECT project_id FROM published_movies WHERE export_name = ? COLLATE NOCASE', [name]);
+        const dest = path.join(__dirname, 'public', 'exports', name);
+        if (row ? Number(row.project_id) !== projectId : await fs.pathExists(dest)) continue;
+        if (activeExports.has(name)) throw createHttpError('Publishing is already in progress. Try again shortly.', 409);
+        activeExports.add(name);
+        return name;
+    }
+}
+
+// Build outside public/. Restore the old folder if the swap or DB update fails.
+async function installExport(buildPath, metadata) {
+    const dest = path.join(__dirname, 'public', 'exports', metadata.exportName);
+    const backup = buildPath + '-previous';
+    const replacing = await fs.pathExists(dest);
+    if (replacing) await fs.rename(dest, backup);
+    let installed = false;
+    try {
+        await fs.rename(buildPath, dest);
+        installed = true;
+        await upsertPublishedMovie(metadata);
+    } catch (err) {
+        if (installed) await fs.rename(dest, buildPath);
+        if (replacing) await fs.rename(backup, dest);
+        throw err;
+    }
+    if (replacing) await fs.remove(backup).catch(err => console.warn('Could not remove previous export', err.message));
+}
+
 // Builds a self-contained folder: index.html + story.json + player/ + the
 // media of every scene a viewer can reach from the start scene.
 app.post('/api/publish', async (req, res) => {
     const { projectId, title, sequence } = req.body || {};
+    let exportName;
+    let exportPath;
     try {
         ensureDbReady();
         const project = await getProjectOrThrow(projectId);
@@ -3709,17 +3767,17 @@ app.post('/api/publish', async (req, res) => {
         }
 
         const displayTitle = String(title || project.title || 'My Movie').replace(/\s+/g, ' ').trim().slice(0, 120) || 'My Movie';
-        let exportName = safeExportFolderName(displayTitle);
-        const existing = await db.get('SELECT project_id FROM published_movies WHERE export_name = ?', [exportName]);
-        if (existing && existing.project_id && Number(existing.project_id) !== project.id) {
-            exportName = `${exportName}_${project.id}`;
-        }
-        const exportPath = path.join(__dirname, 'public/exports', exportName);
         const fullStory = storyLib.buildStory({ project: { ...project, title: displayTitle }, clips: allClips, edges: allEdges, playlist, mapAsset: toWebPath, analyticsProjectId: project.id });
         const story = storyLib.reachableOnly(fullStory);
         if (!story.scenes.length) return res.status(400).json({ error: 'There is nothing to publish yet.' });
 
-        await fs.emptyDir(exportPath);
+        if (story.scenes.some(scene => !scene.src)) {
+            throw createHttpError('A scene has no video. Restore its footage before publishing.', 422);
+        }
+        exportName = await reserveExport(displayTitle, project.id);
+        const staging = path.join(__dirname, 'published_builds');
+        await fs.ensureDir(staging);
+        exportPath = await fs.mkdtemp(path.join(staging, 'build-'));
         await fs.ensureDir(path.join(exportPath, 'clips'));
         await fs.ensureDir(path.join(exportPath, 'audio'));
         await fs.ensureDir(path.join(exportPath, 'player'));
@@ -3753,11 +3811,17 @@ app.post('/api/publish', async (req, res) => {
                 missing.push(entry.source);
                 continue;
             }
-            if (await fs.pathExists(src)) {
-                await fs.copy(src, path.join(exportPath, entry.relative));
+            const stat = await fs.stat(src).catch(() => null);
+            if (stat && stat.isFile() && stat.size) {
+                await fs.copyFile(src, path.join(exportPath, entry.relative));
             } else {
                 missing.push(entry.source);
             }
+        }
+
+        if (missing.length) {
+            const names = missing.slice(0, 3).map(file => path.basename(file)).join(', ');
+            throw createHttpError('Missing media (' + missing.length + '): ' + names + '. Restore or replace it before publishing.', 422);
         }
 
         const startScene = plannedStory.scenes.find(scene => scene.id === plannedStory.startSceneId) || plannedStory.scenes[0];
@@ -3785,7 +3849,7 @@ app.post('/api/publish', async (req, res) => {
 
         const analysis = storyCore.analyzeStory(plannedStory);
         const totalDuration = plannedStory.scenes.reduce((sum, scene) => sum + toFiniteNumber(scene.duration, 0), 0);
-        await upsertPublishedMovie({
+        await installExport(exportPath, {
             exportName,
             projectId: project.id,
             title: displayTitle,
@@ -3812,6 +3876,9 @@ app.post('/api/publish', async (req, res) => {
     } catch (err) {
         if (!(err && err.statusCode)) console.error(err);
         sendApiError(res, err, 'Publishing failed');
+    } finally {
+        if (exportPath) await fs.remove(exportPath).catch(err => console.warn('Could not remove staging folder', err.message));
+        if (exportName) activeExports.delete(exportName);
     }
 });
 

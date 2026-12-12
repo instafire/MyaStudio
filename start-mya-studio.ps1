@@ -10,16 +10,15 @@ Set-Location $ProjectRoot
 $StudioPort = if ($env:PORT) { $env:PORT } else { "3000" }
 $FeedPort = if ($env:FEED_PORT) { $env:FEED_PORT } else { "3001" }
 
-$UserProfile = $env:USERPROFILE
+$PathNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 $PortableNode = Join-Path $ProjectRoot ".tools\node-v22.17.0-win-x64\node.exe"
 $Candidates = @(
-    @{ Name = "System Node"; Path = "C:\Program Files\nodejs\node.exe"; ElectronNode = $false },
-    @{ Name = "System Node (x86)"; Path = "C:\Program Files (x86)\nodejs\node.exe"; ElectronNode = $false },
-    @{ Name = "Portable Node (project)"; Path = $PortableNode; ElectronNode = $false },
-    @{ Name = "Antigravity"; Path = (Join-Path $UserProfile "AppData\Local\Programs\Antigravity\Antigravity.exe"); ElectronNode = $true },
-    @{ Name = "Antigravity (alt)"; Path = (Join-Path $UserProfile "AppData\Local\Programs\antigravity\Antigravity.exe"); ElectronNode = $true },
-    @{ Name = "Playwright Node"; Path = (Join-Path $UserProfile "AppData\Local\Programs\Python\Python311\Lib\site-packages\playwright\driver\node.exe"); ElectronNode = $false },
-    @{ Name = "Playwright Node (legacy path)"; Path = "C:\Users\amn\AppData\Local\Programs\Python\Python311\Lib\site-packages\playwright\driver\node.exe"; ElectronNode = $false }
+    if ($PathNode) {
+        @{ Name = "Node on PATH"; Path = $PathNode.Source }
+    }
+    @{ Name = "System Node"; Path = "C:\Program Files\nodejs\node.exe" },
+    @{ Name = "System Node (x86)"; Path = "C:\Program Files (x86)\nodejs\node.exe" },
+    @{ Name = "Portable Node (project)"; Path = $PortableNode }
 ) | Where-Object { Test-Path $_.Path }
 
 function New-ProcessInfo {
@@ -38,17 +37,13 @@ function New-ProcessInfo {
     $psi.RedirectStandardOutput = $RedirectOutput
     $psi.RedirectStandardError = $RedirectOutput
 
-    if ($Runtime.ElectronNode) {
-        $psi.Environment["ELECTRON_RUN_AS_NODE"] = "1"
-    }
-
     return $psi
 }
 
 function Test-Runtime {
     param([hashtable]$Runtime)
 
-    $psi = New-ProcessInfo -Runtime $Runtime -Arguments '-e "console.log(''RUNTIME_OK'')"'
+    $psi = New-ProcessInfo -Runtime $Runtime -Arguments '-e "const [major,minor]=process.versions.node.split(''.'').map(Number); if(major>22 || (major===22 && minor>=9)) console.log(''RUNTIME_OK'')"'
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
     $null = $proc.Start()
@@ -74,28 +69,14 @@ function Start-Server {
         if (Test-Path $outLog) { Remove-Item $outLog -Force }
         if (Test-Path $errLog) { Remove-Item $errLog -Force }
 
-        $previousElectronMode = $env:ELECTRON_RUN_AS_NODE
-        try {
-            if ($Runtime.ElectronNode) {
-                $env:ELECTRON_RUN_AS_NODE = "1"
-            }
-            $proc = Start-Process `
-                -FilePath $Runtime.Path `
-                -ArgumentList "server.js" `
-                -WorkingDirectory $ProjectRoot `
-                -RedirectStandardOutput $outLog `
-                -RedirectStandardError $errLog `
-                -WindowStyle Hidden `
-                -PassThru
-        }
-        finally {
-            if ($null -eq $previousElectronMode) {
-                Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-            }
-            else {
-                $env:ELECTRON_RUN_AS_NODE = $previousElectronMode
-            }
-        }
+        $proc = Start-Process `
+            -FilePath $Runtime.Path `
+            -ArgumentList "server.js" `
+            -WorkingDirectory $ProjectRoot `
+            -RedirectStandardOutput $outLog `
+            -RedirectStandardError $errLog `
+            -WindowStyle Hidden `
+            -PassThru
 
         Set-Content -Path (Join-Path $ProjectRoot ".mya-server.pid") -Value $proc.Id
         Start-Sleep -Seconds 3
@@ -118,7 +99,7 @@ function Start-Server {
 }
 
 if (-not $Candidates) {
-    throw "No usable JavaScript runtime was found."
+    throw "Install Node.js 22.9 or newer, then run npm ci in this directory."
 }
 
 $healthyRuntimes = @(
@@ -126,12 +107,13 @@ foreach ($candidate in $Candidates) {
     $result = Test-Runtime -Runtime $candidate
     if ($result.Success) {
         $candidate
+        break
     }
 }
 )
 
 if (-not $healthyRuntimes) {
-    throw "All detected JavaScript runtimes failed even for a trivial command."
+    throw "MyaStudio requires Node.js 22.9 or newer. Check node --version."
 }
 
 Start-Server -Runtime $healthyRuntimes[0]

@@ -8,15 +8,18 @@ export const PreviewModal = {
     name: 'PreviewModal',
     setup() {
         const frame = ref(null);
+        const previous = document.activeElement;
         const src = computed(() => {
+            if (store.preview.sample) return '/preview/sample';
             const params = new URLSearchParams();
             if (store.preview.sceneId) params.set('scene', store.preview.sceneId);
+            if (store.preview.decisionIndex >= 0) params.set('decision', store.preview.decisionIndex);
             params.set('t', String(store.preview.nonce));
             return `/preview/${store.project.id}?${params.toString()}`;
         });
         const close = () => { store.preview = null; };
         const onMessage = event => {
-            if (event.origin !== window.location.origin) return;
+            if (event.origin !== window.location.origin || event.source !== frame.value?.contentWindow) return;
             const data = event.data || {};
             if (data.source !== 'mya-player') return;
             if (data.type === 'close') close();
@@ -35,6 +38,7 @@ export const PreviewModal = {
         onBeforeUnmount(() => {
             window.removeEventListener('message', onMessage);
             window.removeEventListener('keydown', onKey);
+            Vue.nextTick(() => previous?.focus());
         });
         return { frame, src, onLoad };
     },

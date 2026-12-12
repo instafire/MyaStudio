@@ -16,7 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
+      # Use Chrome's H.264/AAC codecs for the same MP4 files the studio publishes.
+      - run: npx playwright install --with-deps chrome
+      - run: npm run test:browser
+        env:
+          MYA_TEST_BROWSER: chrome

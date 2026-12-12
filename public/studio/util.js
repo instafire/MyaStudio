@@ -32,7 +32,7 @@ export function fmt(seconds) {
 }
 
 export function fmtPrecise(seconds) {
-    const value = Math.max(0, Number(seconds) || 0);
+    const value = Math.round(Math.max(0, Number(seconds) || 0) * 10) / 10;
     const m = Math.floor(value / 60);
     const s = (value - m * 60).toFixed(1).padStart(4, '0');
     return `${m}:${s}`;
@@ -81,6 +81,7 @@ export function timeAgo(value) {
     if (seconds < 60) return 'just now';
     if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
     if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`;
+    if (seconds < 86400 * 2) return 'yesterday';
     if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)} days ago`;
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
@@ -117,10 +118,11 @@ export function pointsFromEdges(edges) {
     for (const edge of sorted) {
         const sceneId = String(edge.from_id || '');
         if (!sceneId) continue;
-        const key = String(edge.logic_id || '') || `legacy_${sceneId}_${edge.trigger_time}`;
+        const id = String(edge.logic_id || '') || `legacy_${sceneId}_${edge.trigger_time}`;
+        const key = JSON.stringify([sceneId, id]);
         if (!points.has(key)) {
             const point = {
-                id: key,
+                id,
                 time: Math.max(0, Number(edge.trigger_time) || 0),
                 prompt: edge.prompt || '',
                 timeLimit: Math.max(0, Number(edge.time_limit) || 0),

@@ -38,21 +38,12 @@ export const Library = {
             over.value = false;
             if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
                 event.preventDefault();
-                event.stopPropagation();
-                uploadFiles(event.dataTransfer.files);
+                // Let the editor handle the upload and reset its drop overlay.
             }
         };
         const onDragStart = (event, clip) => {
             event.dataTransfer.setData('text/mya-scene', clip.unique_id);
             event.dataTransfer.effectAllowed = 'move';
-        };
-        const newScene = () => {
-            if (!store.videos.length) {
-                store.leftTab = 'media';
-                pick();
-                return;
-            }
-            openCutter(store.videos[store.videos.length - 1].id);
         };
         const focusScene = clip => {
             select(clip.unique_id);
@@ -60,7 +51,7 @@ export const Library = {
         };
         return {
             store, query, fileInput, over, filtered, onMap, status, warn, pick, onFiles, onDrop, onDragStart,
-            newScene, focusScene, openCutter, wholeVideoScene, deleteVideo, scenesFromVideo, fmtDuration,
+            focusScene, openCutter, wholeVideoScene, deleteVideo, scenesFromVideo, fmtDuration,
             sceneName, videoName, reachable
         };
     },
@@ -78,30 +69,28 @@ export const Library = {
         <input ref="fileInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v,.flac" multiple hidden @change="onFiles">
 
         <div v-if="store.leftTab === 'scenes'" class="library-body">
-            <div class="row">
-                <input class="input input-sm grow" v-model="query" placeholder="Search scenes" aria-label="Search scenes">
-                <button class="btn btn-sm btn-accent" type="button" @click="newScene" title="Cut a new scene from a video"><icon name="scissors" />New</button>
-            </div>
-            <p v-if="!store.videos.length && !filtered.length" class="hint" style="padding: 8px 4px">Scenes are pieces of your videos. Upload a video in <button class="link-btn" type="button" @click="store.leftTab = 'media'">Media</button>, then cut it into scenes.</p>
-            <p v-else-if="!filtered.length && !query" class="hint" style="padding: 8px 4px">No scenes yet. Click <b>New</b> to cut your first one.</p>
+            <label class="search-box"><icon name="search" /><input class="input" type="search" v-model="query" placeholder="Search scenes" aria-label="Search scenes"></label>
+            <p v-if="!filtered.length && query" class="hint">No scenes match your search.</p>
+            <p v-else-if="!store.videos.length && !filtered.length" class="hint" style="padding: 8px 4px">Scenes are pieces of your videos. Upload a video in <button class="link-btn" type="button" @click="store.leftTab = 'media'">Media</button>, then cut it into scenes.</p>
+            <p v-else-if="!filtered.length && !query" class="hint" style="padding: 8px 4px">No scenes yet. Click <b>New scene</b> to cut your first one.</p>
             <div v-for="clip in filtered" :key="clip.unique_id" class="scene-row" :class="{ 'is-selected': store.selection.sceneId === clip.unique_id }"
-                draggable="true" @dragstart="onDragStart($event, clip)" @click="focusScene(clip)" :title="onMap(clip) ? sceneName(clip) : 'Drag onto the story map to use it'">
+                role="button" tabindex="0" @keydown.enter="focusScene(clip)" @keydown.space.prevent="focusScene(clip)" draggable="true" @dragstart="onDragStart($event, clip)" @click="focusScene(clip)" :title="onMap(clip) ? sceneName(clip) : 'Drag onto the story map to use it'">
                 <div class="thumb"><img v-if="clip.thumbnail" :src="clip.thumbnail" alt="" loading="lazy"></div>
                 <div style="min-width:0">
                     <b>{{ sceneName(clip) }}</b>
                     <small>
                         <span class="mono">{{ fmtDuration(clip.duration) }}</span>
+                        <span v-if="status(clip)" class="scene-tag" :class="status(clip).cls">{{ status(clip).text }}</span>
                         <span v-if="!onMap(clip)" class="off-map">· Not on map</span>
                         <span v-else-if="!reachable.has(clip.unique_id) && store.project.start_clip_id" class="dim">· Not connected</span>
                         <span v-if="warn(clip)" style="color: var(--gold); display:inline-flex" title="This scene needs attention: see the story check"><icon name="warning" style="width:12px;height:12px" /></span>
                     </small>
                 </div>
-                <span v-if="status(clip)" class="badge" :class="status(clip).cls">{{ status(clip).text }}</span>
             </div>
         </div>
 
         <div v-else class="library-body">
-            <div class="dropzone" :class="{ 'is-over': over }" role="button" tabindex="0" @click="pick" @keydown.enter="pick"
+            <div class="dropzone" :class="{ 'is-over': over }" role="button" tabindex="0" @click="pick" @keydown.enter="pick" @keydown.space.prevent="pick"
                 @dragover.prevent="over = true" @dragleave="over = false" @drop="onDrop">
                 <span class="dz-icon"><icon name="upload" /></span>
                 <b>Add videos or music</b>
@@ -125,7 +114,7 @@ export const Library = {
                         <small>{{ scenesFromVideo(video.id).length }} scene{{ scenesFromVideo(video.id).length === 1 ? '' : 's' }} cut</small>
                     </div>
                     <button class="btn btn-sm" type="button" @click="openCutter(video.id)"><icon name="scissors" />Cut</button>
-                    <menu-button label="Video actions">
+                    <menu-button label="Video actions" up>
                         <button type="button" @click="openCutter(video.id)"><icon name="scissors" />Cut scenes</button>
                         <button type="button" @click="wholeVideoScene(video)"><icon name="film" />Use the whole video as a scene</button>
                         <hr>

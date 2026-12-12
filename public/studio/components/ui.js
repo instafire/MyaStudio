@@ -22,9 +22,23 @@ export const Modal = {
     emits: ['close'],
     setup(props, { emit }) {
         const root = ref(null);
+        const previous = document.activeElement;
         const onKey = event => {
+            const panels = document.querySelectorAll('.modal');
+            if (!root.value || panels[panels.length - 1] !== root.value) return;
+            if (event.key === 'Tab') {
+                const fields = Array.from(root.value.querySelectorAll('button, input, textarea, select, a[href], summary, [tabindex]'))
+                    .filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
+                const first = fields[0];
+                const last = fields[fields.length - 1];
+                if (!first) return;
+                if (!root.value.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                }
+            }
             if (event.key === 'Escape') {
-                event.stopPropagation();
+                event.stopImmediatePropagation();
                 emit('close');
             }
         };
@@ -32,10 +46,13 @@ export const Modal = {
             window.addEventListener('keydown', onKey, true);
             nextTick(() => {
                 const target = root.value && root.value.querySelector('[autofocus], input, textarea, select, button.btn-primary');
-                if (target) target.focus();
+                (target || root.value?.querySelector('button'))?.focus();
             });
         });
-        onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
+        onBeforeUnmount(() => {
+            window.removeEventListener('keydown', onKey, true);
+            nextTick(() => previous?.focus());
+        });
         const backdrop = event => {
             if (props.closeOnBackdrop && event.target === event.currentTarget) emit('close');
         };
@@ -71,7 +88,12 @@ export const MenuButton = {
         const onDoc = event => {
             if (open.value && wrap.value && !wrap.value.contains(event.target)) open.value = false;
         };
-        const onKey = event => { if (event.key === 'Escape') open.value = false; };
+        const onKey = event => {
+            if (!open.value || event.key !== 'Escape') return;
+            event.preventDefault();
+            open.value = false;
+            wrap.value?.querySelector('button')?.focus();
+        };
         onMounted(() => {
             document.addEventListener('pointerdown', onDoc, true);
             document.addEventListener('keydown', onKey);
@@ -126,7 +148,7 @@ export const AppDialog = {
             <p v-if="store.dialog.message">{{ store.dialog.message }}</p>
             <div v-if="store.dialog.kind === 'prompt'" class="field">
                 <label v-if="store.dialog.label">{{ store.dialog.label }}</label>
-                <input class="input" v-model="value" :placeholder="store.dialog.placeholder" autofocus @keydown.enter.prevent="confirm" maxlength="120">
+                <input class="input" :aria-label="store.dialog.label" v-model="value" :placeholder="store.dialog.placeholder" autofocus @keydown.enter.prevent="confirm" maxlength="120">
             </div>
             <template #foot>
                 <button class="btn btn-ghost" type="button" @click="cancel">{{ store.dialog.cancelLabel || 'Cancel' }}</button>

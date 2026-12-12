@@ -221,8 +221,21 @@
             toastTimer = window.setTimeout(() => toast.classList.remove('is-open'), 1800);
         }
 
-        function openLayer(layer) { layer.classList.add('is-open'); }
-        function closeLayer(layer) { layer.classList.remove('is-open'); }
+        function syncLayers() {
+            const covered = [startLayer, endLayer, tapLayer, errorLayer].some(layer => layer.classList.contains('is-open'));
+            controls.inert = covered || !!choice;
+            controls.setAttribute('aria-hidden', String(controls.inert));
+            choicesEl.inert = covered || !choice;
+            hit.inert = covered;
+        }
+        function openLayer(layer) {
+            layer.classList.add('is-open');
+            syncLayers();
+        }
+        function closeLayer(layer) {
+            layer.classList.remove('is-open');
+            syncLayers();
+        }
 
         // ---- Media pool --------------------------------------------------------
         function setTrack(video, src) {
@@ -477,6 +490,7 @@
                     run(engine.sceneEnded());
                 } else if (activeVideo && activeVideo.paused && !pausedByUser) {
                     activeVideo.play().catch(() => openLayer(tapLayer));
+                    if (engine.currentScene()?.music) music.play().catch(() => {});
                 }
             } else if (command.type === 'end') {
                 showEnd(command.ending);
@@ -488,13 +502,13 @@
             rafId = 0;
             if (destroyed || !activeVideo) return;
             check();
-            if (!activeVideo.paused || choice) rafId = window.requestAnimationFrame(tick);
+            if (!rafId && (!activeVideo.paused || choice)) rafId = window.requestAnimationFrame(tick);
         }
         function startLoop() {
             if (!rafId && !destroyed) rafId = window.requestAnimationFrame(tick);
         }
         function check() {
-            if (!activeVideo) return;
+            if (!activeVideo || activeVideo._sceneId !== engine.state.sceneId) return;
             if (!choice && !ended && !dragging) {
                 const command = engine.pointDue(activeVideo.currentTime || 0);
                 if (command) openChoices(command.point, command.choices);
@@ -506,7 +520,7 @@
 
         function onVideoEvent(event) {
             const video = event.currentTarget;
-            if (video !== activeVideo) return;
+            if (video !== activeVideo || video._sceneId !== engine.state.sceneId) return;
             switch (event.type) {
                 case 'play':
                     syncPlayButton();
@@ -595,6 +609,8 @@
             const choiceImage = item => item.image || (item.action === 'scene' ? scenePoster(item.to) : null);
             const hasImages = choices.some(item => choiceImage(item));
             choiceList.innerHTML = '';
+            choicesEl.scrollTop = 0;
+            choiceList.scrollTop = 0;
             choiceList.style.setProperty('--mp-count', String(choices.length <= 4 ? choices.length : Math.ceil(choices.length / 2)));
             const buttons = choices.map((item, index) => {
                 const visited = !!engine.state.visitedChoices[item.id];
@@ -624,13 +640,18 @@
             timerText.textContent = limit > 0 ? Math.ceil(limit) + 's left' : '';
             timerFill.style.transform = 'scaleX(1)';
             choice = { point, choices, buttons, limit, elapsed: 0, last: performance.now(), chosen: false, holding: false };
-            if (point.pause && activeVideo && !activeVideo.paused) activeVideo.pause();
+            if (point.pause && activeVideo && !activeVideo.paused) {
+                activeVideo.pause();
+                music.pause();
+            }
+            syncLayers();
             root.classList.add('mp-choosing');
             choicesEl.classList.add('is-open');
             choicesEl.removeAttribute('aria-hidden');
             hideControls();
             if (usingKeyboard && buttons[0]) buttons[0].focus({ preventScroll: true });
             announce('Make a choice: ' + choices.map(item => item.label || 'Continue').join(', or '));
+            saveProgress(true);
             emit('choices', { pointId: point.id });
             startLoop();
         }
@@ -640,6 +661,7 @@
             const now = performance.now();
             const delta = Math.min(0.25, Math.max(0, (now - choice.last) / 1000));
             choice.last = now;
+            if (document.hidden || tapLayer.classList.contains('is-open')) return;
             if (!pausedByUser) choice.elapsed += delta;
             const left = Math.max(0, choice.limit - choice.elapsed);
             timerFill.style.transform = 'scaleX(' + (left / choice.limit).toFixed(4) + ')';
@@ -650,6 +672,7 @@
 
         function pick(item, automatic) {
             if (!choice || choice.chosen || !item) return;
+            const picked = choice;
             choice.chosen = true;
             const index = choice.choices.indexOf(item);
             if (choice.buttons[index]) choice.buttons[index].classList.add('is-chosen');
@@ -659,7 +682,7 @@
             renderFlags();
             emit('choice', { pointId: choice.point.id, choiceId: item.id, automatic: !!automatic });
             window.setTimeout(() => {
-                if (destroyed) return;
+                if (destroyed || choice !== picked) return;
                 if (command) run(command);
                 else closeChoices();
             }, automatic ? 520 : 340);
@@ -668,6 +691,7 @@
         function closeChoices() {
             if (!choice) return;
             choice = null;
+            syncLayers();
             root.classList.remove('mp-choosing');
             choicesEl.classList.remove('is-open', 'has-chosen');
             choicesEl.setAttribute('aria-hidden', 'true');
@@ -675,7 +699,7 @@
         }
 
         function trackChoice(item) {
-            if (isPreview || !opts.analytics || !story.analytics || !story.analytics.projectId) return;
+            if (isPreview || !opts.analytics || !story.analytics || !story.analytics.projectId || window.location.protocol === 'file:') return;
             try {
                 window.fetch('/api/analytics/track', {
                     method: 'POST',
@@ -818,7 +842,7 @@
 
         function freshCommand() {
             storageRemove(progressKey);
-            return engine.start(opts.startSceneId);
+            return engine.start(opts.startSceneId, isPreview ? opts.decisionIndex : -1);
         }
 
         function startFresh() {
@@ -930,11 +954,11 @@
         }
 
         function saveProgress(force) {
-            if (isPreview || !activeVideo || ended) return;
+            if (isPreview || !activeVideo || ended || choice?.chosen || activeVideo._sceneId !== engine.state.sceneId) return;
             const now = Date.now();
             if (!force && now - lastSave < 4000) return;
             lastSave = now;
-            storageSet(progressKey, engine.snapshot(activeVideo.currentTime || 0));
+            storageSet(progressKey, engine.snapshot(activeVideo.currentTime || 0, choice?.point.id));
         }
 
         // ---- Progress bar -------------------------------------------------------------
@@ -1018,7 +1042,7 @@
         tapLayer.addEventListener('click', () => {
             closeLayer(tapLayer);
             unlockMedia(engine.state.sceneId);
-            if (activeVideo) {
+            if (activeVideo && !choice?.point.pause) {
                 activeVideo.play().catch(() => openLayer(tapLayer));
                 const scene = engine.currentScene();
                 if (scene && scene.music) music.play().catch(() => {});
@@ -1060,8 +1084,9 @@
                 event.preventDefault();
                 const index = choice.buttons.indexOf(document.activeElement);
                 const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
-                const next = choice.buttons[(index + step + choice.buttons.length) % choice.buttons.length] || choice.buttons[0];
-                if (next) next.focus({ preventScroll: true });
+                const count = choice.buttons.length;
+                const next = choice.buttons[index < 0 ? (step > 0 ? 0 : count - 1) : (index + step + count) % count];
+                if (next) next.focus();
                 return;
             }
             if (key === 'Escape' && isPreview) { emit('close'); return; }
@@ -1126,12 +1151,13 @@
 
         function onVisibility() {
             if (document.hidden) saveProgress(true);
+            if (choice) choice.last = performance.now();
         }
         document.addEventListener('visibilitychange', onVisibility);
 
         // ---- Boot -------------------------------------------------------------------
         applyAudio(pool[0], null);
-        if (!story.scenes.length || !story.startSceneId) {
+        if (!story.scenes.length || (!story.startSceneId && !engine.scene(opts.startSceneId))) {
             errorLayer.appendChild(h('div', { class: 'mp-message' }, [
                 h('h3', { text: 'Nothing to play yet' }),
                 h('p', { text: story.scenes.length ? 'Pick a start scene in the studio first.' : 'Add a scene in the studio first.' })
@@ -1198,6 +1224,7 @@
         return mount(root, story, {
             mode: root.dataset.mode || 'published',
             startSceneId: root.dataset.startScene || null,
+            decisionIndex: Number(root.dataset.decision ?? -1),
             storageKey: root.dataset.storageKey || null,
             analytics: root.dataset.analytics === '1',
             autoplay: root.dataset.autoplay === '1'

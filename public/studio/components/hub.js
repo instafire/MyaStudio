@@ -1,106 +1,179 @@
-// Project hub: every movie, plus the fastest ways to start a new one.
 import {
     store, loadProjects, createProject, createSample, renameProject, duplicateProject,
-    deleteProject, exportProject, importProject, promptDialog, go
+    deleteProject, exportProject, importProject, promptDialog, go, toast
 } from '../store.js';
 import { timeAgo, initials } from '../util.js';
+import { PreviewModal } from './preview.js';
+import { HelpModal } from './help.js';
 
-const { ref, computed, onMounted } = Vue;
+const { ref, computed, onMounted, watch } = Vue;
+const stills = [
+    { key: 'hallway', name: 'The Hallway' },
+    { key: 'red', name: 'The Red Door' },
+    { key: 'garden', name: 'The Garden' }
+];
 
 export const ProjectHub = {
     name: 'ProjectHub',
+    components: { PreviewModal, HelpModal },
     setup() {
+        const failedPosters = ref(new Set());
         const query = ref('');
+        const sortBy = ref('recent');
+        const view = ref('grid');
+        const showcase = ref(true);
+        const still = ref('hallway');
         const importInput = ref(null);
+        const footage = ref(null);
+        const dragging = ref(false);
+        const creating = ref(false);
+        try {
+            view.value = localStorage.getItem('mya:library:view') === 'list' ? 'list' : 'grid';
+            showcase.value = localStorage.getItem('mya:library:sample') !== 'hidden';
+        } catch (_) { /* private browsing */ }
+        watch([view, showcase], () => {
+            try {
+                localStorage.setItem('mya:library:view', view.value);
+                localStorage.setItem('mya:library:sample', showcase.value ? 'visible' : 'hidden');
+            } catch (_) { /* optional preferences */ }
+        });
         onMounted(() => {
-            document.title = 'MyaStudio · Interactive movie studio';
+            document.title = 'Movies · MyaStudio';
             loadProjects();
         });
         const sorted = computed(() => {
             const q = query.value.trim().toLowerCase();
+            const date = project => String(project.updated_at || project.created_at || '');
             return store.projects
                 .filter(project => !q || [project.title, project.genre, project.synopsis].some(value => String(value || '').toLowerCase().includes(q)))
-                .slice()
-                .sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')) || b.id - a.id);
+                .sort((a, b) => {
+                    if (sortBy.value === 'title') return a.title.localeCompare(b.title, undefined, { numeric: true });
+                    if (sortBy.value === 'created') return b.id - a.id;
+                    return date(b).localeCompare(date(a)) || b.id - a.id;
+                });
         });
         const newMovie = async () => {
-            const title = await promptDialog({ title: 'New interactive movie', label: 'What is it called?', value: '', placeholder: 'e.g. The Last Train Home', confirmLabel: 'Create movie' });
-            if (title === null) return;
-            createProject(title);
+            const title = await promptDialog({ title: 'New movie', label: 'Movie title', value: '', placeholder: 'Untitled movie', confirmLabel: 'Create movie' });
+            if (title !== null) await createProject(title);
         };
         const onImport = event => {
-            const file = event.target.files && event.target.files[0];
+            const file = event.target.files[0];
             event.target.value = '';
             if (file) importProject(file);
         };
-        const sceneCount = project => (project.scene_count !== undefined ? project.scene_count : project.clip_count) || 0;
-        const open = project => go(`#/movie/${project.id}`);
+        const startWithMedia = async list => {
+            dragging.value = false;
+            const files = Array.from(list);
+            footage.value.value = '';
+            if (!files.length || creating.value) return;
+            if (files.some(file => !/\.(mp4|m4v|mov|mkv|avi|webm|mp3|wav|ogg|m4a|flac|aac)$/i.test(file.name) || !file.size || file.size > 800 * 1024 * 1024)) {
+                toast('Choose video or audio files up to 800 MB each. Use Import for a project file.', 'error');
+                return;
+            }
+            creating.value = true;
+            try {
+                await createProject(files[0].name.replace(/\.[^.]+$/, ''), files);
+            } finally {
+                creating.value = false;
+            }
+        };
+        const play = () => { store.preview = { sample: true }; };
+        const open = project => go('#/movie/' + project.id);
         return {
-            store, query, sorted, importInput, newMovie, onImport, open, sceneCount, timeAgo, initials,
+            store, failedPosters, query, sorted, sortBy, view, stills, still, showcase, importInput, footage, dragging, creating,
+            startWithMedia, newMovie, onImport, open, timeAgo, initials, loadProjects, play,
             createSample, renameProject, duplicateProject, deleteProject, exportProject
         };
     },
     template: `
-    <div class="hub">
-        <div class="hub-inner">
-            <nav class="hub-nav">
+    <div class="hub" :inert="!!(store.preview || store.dialog || store.helpOpen)">
+        <header class="hub-header">
+            <nav class="hub-inner hub-nav" aria-label="Studio">
                 <a class="brand" href="#/"><span class="brand-mark"><icon name="logo" /></span>MyaStudio</a>
-                <div class="row">
-                    <button class="btn btn-ghost btn-sm" type="button" @click="importInput.click()"><icon name="upload" />Import project file</button>
-                    <input ref="importInput" type="file" accept=".json,application/json" hidden @change="onImport">
-                </div>
+                <span class="grow"></span>
+                <button class="btn btn-ghost guide" type="button" @click="store.helpOpen = true" aria-label="Studio guide"><icon name="help" /><span>Studio guide</span></button>
+                <span class="topbar-divider"></span>
+                <button class="btn import-btn" aria-label="Import project" title="Import project file" type="button" @click="importInput.click()"><icon name="upload" />Import<span> project</span></button>
+                <input ref="importInput" type="file" accept=".json,application/json" hidden @change="onImport">
+                <button class="btn btn-primary" type="button" @click="newMovie"><icon name="plus" />New movie</button>
             </nav>
+        </header>
 
-            <section class="hub-hero">
-                <div>
-                    <h1>Make movies your audience gets to steer.</h1>
-                    <p>Upload your footage, cut it into scenes, and connect them with choices. Viewers pick what happens next, just like the interactive specials on Netflix. Everything runs on your computer.</p>
-                    <div class="hub-actions">
-                        <button class="btn btn-primary btn-lg" type="button" @click="newMovie"><icon name="plus" />New movie</button>
-                        <button class="btn btn-lg" type="button" @click="createSample"><icon name="sparkles" />Try the sample story</button>
+        <main class="hub-inner">
+            <section v-if="showcase" class="showcase" aria-label="Sample movie">
+                <img class="showcase-art" :src="'/studio/sample/' + still + '.webp'" alt="">
+                <div class="showcase-copy">
+                    <div class="sample-kicker"><icon name="branch" />Interactive sample</div>
+                    <h1>The Two Doors</h1>
+                    <div class="sample-stats"><span>3 scenes</span><span>2 choices</span><span>2 endings</span></div>
+                    <p>Choose a door to discover where it leads. Open a copy to see how the story branches.</p>
+                    <div class="row">
+                        <button class="btn btn-primary" type="button" @click="play"><icon name="play" />Play sample</button>
+                        <button class="btn edit-copy" type="button" @click="createSample" :disabled="store.buildingSample"><span v-if="store.buildingSample" class="spinner"></span><icon v-else name="layout" />Edit a copy</button>
                     </div>
                 </div>
-                <div class="steps">
-                    <div class="step"><span class="step-num">01</span><div><b>Add footage</b><span>Drop in videos from your phone or camera.</span></div></div>
-                    <div class="step"><span class="step-num">02</span><div><b>Cut scenes and connect them</b><span>Trim scenes, then drag a choice from one scene to the next.</span></div></div>
-                    <div class="step"><span class="step-num">03</span><div><b>Preview and publish</b><span>Watch every path, then share a link or download the movie.</span></div></div>
+                <div class="stills" role="group" aria-label="Scene artwork">
+                    <button v-for="item in stills" :key="item.key" type="button" :aria-label="'Show ' + item.name" :title="item.name" :aria-pressed="still === item.key" @click="still = item.key">
+                        <img :src="'/studio/sample/' + item.key + '.webp'" alt="">
+                    </button>
                 </div>
+                <button class="icon-btn sample-close" type="button" @click="showcase = false" title="Hide sample" aria-label="Hide sample"><icon name="x" /></button>
             </section>
 
             <div class="hub-toolbar">
                 <h2>Your movies</h2>
-                <span class="dim mono">{{ store.projects.length }}</span>
+                <span v-if="store.projectsLoaded && store.projects.length" class="movie-total">{{ store.projects.length }}</span>
                 <span class="grow"></span>
-                <input class="input input-sm" style="max-width: 260px" v-model="query" placeholder="Search movies" aria-label="Search movies">
+                <button v-if="!showcase" class="btn btn-ghost btn-sm" type="button" @click="showcase = true"><icon name="film" />Show sample</button>
+                <div class="hub-tools" v-if="store.projects.length">
+                    <label class="search-box"><icon name="search" /><input class="input" type="search" v-model="query" placeholder="Search movies" aria-label="Search movies"></label>
+                    <select class="select" aria-label="Sort movies" v-model="sortBy">
+                        <option value="recent">Last edited</option><option value="created">Newest</option><option value="title">Title A–Z</option>
+                    </select>
+                    <div class="view-toggle" role="group" aria-label="Movie layout">
+                        <button v-for="style in ['grid','list']" :key="style" type="button" class="icon-btn" :aria-label="style + ' view'" :aria-pressed="view === style" @click="view = style"><icon :name="style" /></button>
+                    </div>
+                </div>
             </div>
 
-            <div class="project-grid">
-                <button class="project-card new-card" type="button" @click="newMovie">
-                    <div><div class="plus"><icon name="plus" /></div><b>New movie</b><div class="dim" style="font-size: 12.5px; margin-top: 4px">Start from your own footage</div></div>
+            <input ref="footage" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v,.flac" hidden multiple @change="startWithMedia($event.target.files)">
+            <div v-if="store.projectsError" class="callout callout-error"><icon name="error" /><span>{{ store.projectsError }}</span><button class="btn btn-sm" @click="loadProjects">Retry</button></div>
+            <div v-else-if="!store.projectsLoaded" class="spinner" role="status" aria-label="Loading movies"></div>
+            <div v-else-if="!sorted.length && query.trim()" class="empty-note">No movies match “{{ query }}”. <button type="button" class="link-btn" @click="query = ''">Clear search</button></div>
+            <div v-else class="project-grid" :class="{ 'list-view': view === 'list', 'is-empty': !store.projects.length }">
+                <button v-if="!query.trim()" class="new-card" type="button" :class="{ 'is-over': dragging }" :disabled="creating" @click="footage.click()"
+                    @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="startWithMedia($event.dataTransfer.files)">
+                    <span class="new-icon"><icon name="upload" /></span>
+                    <strong>{{ creating ? 'Creating movie…' : 'Start with footage' }}</strong>
+                    <span>Drop videos here or <b>browse files</b></span>
                 </button>
-                <article v-for="project in sorted" :key="project.id" class="project-card" @click="open(project)" tabindex="0" @keydown.enter="open(project)">
+                <article v-for="project in sorted" :key="project.id" class="project-card">
                     <div class="project-poster">
-                        <img v-if="project.poster" :src="project.poster" alt="" loading="lazy">
-                        <div v-else class="poster-fallback">{{ initials(project.title) }}</div>
-                        <div class="poster-play"><span><icon name="play" /></span></div>
+                        <img v-if="project.poster && !failedPosters.has(project.poster)" :src="project.poster" alt="" loading="lazy" @error="failedPosters.add(project.poster)">
+                        <div class="poster-fallback" aria-hidden="true">{{ initials(project.title) }}</div>
+                        <span v-if="project.published_count" class="release"><icon name="check" />Published</span>
                     </div>
                     <div class="project-body">
-                        <div class="grow">
-                            <h3 class="truncate">{{ project.title }}</h3>
-                            <div class="project-meta">{{ sceneCount(project) }} scene{{ sceneCount(project) === 1 ? '' : 's' }} · {{ project.edge_count || 0 }} choice{{ project.edge_count === 1 ? '' : 's' }}<template v-if="project.updated_at || project.created_at"> · {{ timeAgo(project.updated_at || project.created_at) }}</template></div>
+                        <h3 class="truncate"><a :href="'#/movie/' + project.id">{{ project.title }}</a></h3>
+                        <div class="project-meta">
+                            <span>{{ project.scene_count }} scene{{ project.scene_count === 1 ? '' : 's' }}</span>
+                            <span>{{ project.edge_count }} choice{{ project.edge_count === 1 ? '' : 's' }}</span>
+                            <span>{{ timeAgo(project.updated_at || project.created_at) }}</span>
                         </div>
-                        <menu-button label="Movie actions">
-                            <button type="button" @click="open(project)"><icon name="film" />Open</button>
-                            <button type="button" @click="renameProject(project)"><icon name="rename" />Rename</button>
-                            <button type="button" @click="duplicateProject(project)"><icon name="duplicate" />Duplicate</button>
-                            <button type="button" @click="exportProject(project)"><icon name="download" />Export project file</button>
-                            <hr>
-                            <button type="button" class="danger" @click="deleteProject(project)"><icon name="trash" />Delete</button>
-                        </menu-button>
                     </div>
+                    <menu-button :label="'Actions for ' + project.title" up>
+                        <button type="button" @click="open(project)"><icon name="film" />Open</button>
+                        <button type="button" @click="renameProject(project)"><icon name="rename" />Rename</button>
+                        <button type="button" @click="duplicateProject(project)"><icon name="duplicate" />Duplicate</button>
+                        <button type="button" @click="exportProject(project)"><icon name="download" />Export project file</button>
+                        <hr>
+                        <button type="button" class="danger" @click="deleteProject(project)"><icon name="trash" />Delete</button>
+                    </menu-button>
                 </article>
             </div>
-            <p v-if="store.projectsLoaded && !sorted.length && query" class="empty-note">No movies match "{{ query }}".</p>
-        </div>
-    </div>`
+            <footer class="hub-footer"><span>Projects are saved on this computer.</span><a href="/classic.html">Classic editor <icon name="external" /></a></footer>
+        </main>
+    </div>
+    <preview-modal v-if="store.preview" />
+    <help-modal v-if="store.helpOpen" />`
 };

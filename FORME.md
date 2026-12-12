@@ -650,7 +650,7 @@ Open a terminal (Command Prompt or PowerShell) and type:
 node --version
 ```
 
-If you see a version number (like `v20.0.0`), you're good. If you see an error, download Node.js from https://nodejs.org and install it.
+Use Node.js 22.9 or newer. You can install the current LTS version from https://nodejs.org.
 
 **Step 2: Install dependencies**
 

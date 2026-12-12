@@ -4,7 +4,8 @@ const stroke = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 export const ICONS = {
     play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
-    logo: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
+    logo: '<svg viewBox="0 0 32 28" fill="currentColor" aria-hidden="true"><path d="M1 25V3a2 2 0 0 1 3.4-1.4L15 12.2 10 17.3 7 14.2V25z"/><path d="M8.5 25 20.7 3.2a2.2 2.2 0 0 1 3.9 0L31 15l-5 8-4-8-6 10z" fill="#6aaaff"/></svg>',
+    list: stroke('<path d="M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1"/>'),
     plus: stroke('<path d="M12 5v14M5 12h14"/>'),
     upload: stroke('<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>'),
     scissors: stroke('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6 20 19M8.6 16.4 20 5"/>'),

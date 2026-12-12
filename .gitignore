@@ -59,8 +59,15 @@ public/exports/*
 *.jpeg
 *.png
 !public/og-image.png
+!docs/screenshots/studio.png
+!docs/screenshots/movies.png
+!docs/screenshots/choice-mobile.png
+!docs/screenshots/cutter-mobile.png
 *.gif
 *.webp
+# Original, bundled tutorial media only
+!public/studio/sample/*.webp
+!public/studio/sample/*.mp4
 *.bmp
 *.tiff
 
