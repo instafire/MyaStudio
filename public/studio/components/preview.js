@@ -10,7 +10,7 @@ export const PreviewModal = {
         const frame = ref(null);
         const previous = document.activeElement;
         const src = computed(() => {
-            if (store.preview.sample) return '/preview/sample';
+            if (store.preview.sample) return store.preview.sample === 'doors' ? '/preview/sample?sample=doors' : '/preview/sample';
             const params = new URLSearchParams();
             if (store.preview.sceneId) params.set('scene', store.preview.sceneId);
             if (store.preview.decisionIndex >= 0) params.set('decision', store.preview.decisionIndex);

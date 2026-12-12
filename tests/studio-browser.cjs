@@ -85,6 +85,7 @@ test('empty feed loads and recovers after retrying a failed request', async t =>
 test('play the sample on a phone without creating a project, choose, go back, reach both endings', async t => {
     const page = await studio(t, 390, 844);
     const before = await (await page.request.get(base + '/api/projects')).json();
+    await button(page, 'The Two Doors').click();
     await button(page, 'Play sample').click();
     const player = page.frameLocator('iframe');
     const red = player.locator('.mp-choice').first();
@@ -103,6 +104,7 @@ test('play the sample on a phone without creating a project, choose, go back, re
 
 test('retry a failed edit, preview from the decision, publish, resume a pending choice and download', async t => {
     const page = await studio(t);
+    await button(page, 'The Two Doors').click();
     await button(page, 'Edit a copy').click();
     await page.locator('.node-head').first().click();
     let blocked = true;
@@ -180,6 +182,7 @@ test('start with footage, cut a scene, attach audio, set an ending and persist o
 
 test('reconnect a branch, keep a detour before the final decision, then change the exit', async t => {
     const page = await studio(t);
+    await button(page, 'The Two Doors').click();
     await button(page, 'Edit a copy').click();
     const hallway = page.locator('.node').filter({ hasText: 'The Hallway' });
     const garden = page.locator('.node').filter({ has: page.getByText('The Garden', { exact: true }) });
@@ -237,6 +240,7 @@ test('create a blank movie, autosave while typing, then find the renamed project
 
 test('split, undo, append, preview and save a reusable clip, then branch a separate scene', async t => {
     const page = await studio(t, 1440, 900);
+    await button(page, 'The Two Doors').click();
     await button(page, 'Edit a copy').click();
     await button(page, 'New scene').click();
     await page.locator('.audio-lane path').waitFor();
@@ -308,6 +312,7 @@ test('split, undo, append, preview and save a reusable clip, then branch a separ
 
 test('write and reopen timed captions, then create a decision at the playhead', async t => {
     const page = await studio(t);
+    await button(page, 'The Two Doors').click();
     await button(page, 'Edit a copy').click();
     await page.locator('.node-head').first().click();
     await button(page, 'Captions').click();
@@ -366,4 +371,50 @@ test('recover from unsupported footage, restore a draft and start from a saved c
     await page.getByText('Saved', { exact: true }).waitFor();
     await page.reload();
     await page.locator('.node').getByText('Start', { exact: true }).waitFor();
+});
+
+test('Last Signal keeps the shot visible, pauses the timer and supports keyboard branching', async t => {
+    const page = await studio(t, 390, 844);
+    const before = await (await page.request.get(base + '/api/projects')).json();
+    await button(page, 'Play sample').click();
+    const player = page.frameLocator('iframe');
+    const menu = player.locator('.mp-choices.is-open');
+    await button(player, 'Call Mara back').waitFor();
+    await button(player, 'Pause countdown').click();
+    const time = await player.locator('.mp-timer-text').textContent();
+    assert.equal(await menu.locator('img').count(), 0);
+    assert.ok((await menu.boundingBox()).y > 844 / 2 + 390 * 9 / 32);
+    await page.waitForTimeout(1150);
+    assert.equal(await player.locator('.mp-timer-text').textContent(), time);
+    await button(player, 'Resume countdown').click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.keyboard.press('2');
+    await button(player, 'Wait for me').waitFor();
+    assert.equal(await menu.getAttribute('data-style'), 'minimal');
+    assert.equal(await player.locator('.mya-player').evaluate(el => el.scrollTop), 0);
+    await button(player, 'Wait for me').click();
+    await player.getByRole('heading', { name: 'Beyond Time' }).waitFor({ timeout: 15000 });
+    await button(player, 'Close preview').click();
+    assert.deepEqual(await (await page.request.get(base + '/api/projects')).json(), before);
+});
+
+test('menu style and position survive saving and show up in the decision preview', async t => {
+    const page = await studio(t);
+    await button(page, 'Edit a copy').click();
+    await page.locator('.node-head').first().click();
+    const style = page.getByLabel('Menu style', { exact: true });
+    const position = page.getByLabel('Menu position', { exact: true });
+    await style.selectOption('posters');
+    await position.selectOption('top');
+    await page.getByText('Saved', { exact: true }).waitFor();
+    await page.reload();
+    await page.locator('.node-head').first().click();
+    assert.equal(await style.inputValue(), 'posters');
+    assert.equal(await position.inputValue(), 'top');
+    await button(page, 'Test choice').click();
+    const player = page.frameLocator('iframe');
+    const menu = player.locator('.mp-choices.is-open');
+    await button(player, 'Fly through the gate').waitFor();
+    assert.ok((await menu.boundingBox()).y < 150);
+    assert.equal(await menu.locator('img').count(), 2);
 });

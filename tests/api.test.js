@@ -57,8 +57,31 @@ test.after(async () => {
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 4 });
 });
 
-test('sample story: studio data, scene settings, preview, publish and zip', { timeout: 120000 }, async () => {
+test('featured sample previews without a project and copies all seven sources for editing', async () => {
+    const preview = await api('GET', '/preview/sample');
+    assert.equal(preview.status, 200);
+    assert.match(preview.data, /Last Signal/);
     const sample = await api('POST', '/api/projects/sample', {});
+    assert.equal(sample.status, 200);
+    const projectId = sample.data.projectId;
+    createdProjects.add(projectId);
+    const { data } = await api('GET', `/api/studio/${projectId}`);
+    assert.equal(data.project.title, 'Last Signal');
+    assert.equal(data.project.theme_color, '#58d5ff');
+    assert.equal(data.clips.length, 7);
+    assert.equal(data.videos.length, 7);
+    assert.equal(data.edges.length, 6);
+    for (const clip of data.clips) {
+        assert.match(clip.filepath, /^\/videos\/sample_/);
+        assert.ok(data.videos.some(video => video.id === clip.source_video_id && video.filepath === clip.filepath));
+        assert.ok(fs.existsSync(path.join(root, 'public', clip.filepath)));
+        assert.ok(fs.existsSync(path.join(root, 'public', clip.thumbnail)));
+    }
+    assert.equal(data.edges.filter(edge => edge.menu_style === 'minimal').length, 2);
+});
+
+test('sample story: studio data, scene settings, preview, publish and zip', { timeout: 120000 }, async () => {
+    const sample = await api('POST', '/api/projects/sample', { sample: 'doors' });
     assert.equal(sample.status, 200, JSON.stringify(sample.data));
     const projectId = sample.data.projectId;
     createdProjects.add(projectId);
@@ -89,6 +112,7 @@ test('sample story: studio data, scene settings, preview, publish and zip', { ti
             time: 5,
             timeLimit: 6,
             prompt: 'Which door?',
+            menuStyle: 'posters', menuPosition: 'top',
             choices: [
                 { label: 'Red', action: 'scene', to: red.unique_id, isDefault: true },
                 { label: 'Garden', action: 'scene', to: garden.unique_id, isDefault: true, setFlag: 'likes plants!' },
@@ -116,11 +140,13 @@ test('sample story: studio data, scene settings, preview, publish and zip', { ti
     assert.equal(published.data.stats.scenes, 3);
     assert.ok(published.data.issues.some(issue => issue.code === 'no-target'), 'unfinished choices are reported');
     const exportDir = path.join(root, 'public', 'exports', published.data.exportName);
-    for (const file of ['index.html', 'story.json', 'manifest.json', 'player/mya-player.js', 'player/story-core.js', 'player/mya-player.css']) {
+    for (const file of ['index.html', 'story.json', 'manifest.json', 'player/mya-player.js', 'player/story-core.js', 'player/mya-player.css', 'studio/fonts/inter.woff2', 'studio/fonts/space-grotesk.woff2']) {
         assert.ok(fs.existsSync(path.join(exportDir, file)), `${file} is exported`);
     }
     const story = JSON.parse(fs.readFileSync(path.join(exportDir, 'story.json'), 'utf8'));
     assert.equal(story.scenes.length, 3);
+    assert.equal(story.choicePoints[0].menuStyle, 'posters');
+    assert.equal(story.choicePoints[0].menuPosition, 'top');
     for (const scene of story.scenes) {
         assert.match(scene.src, /^clips\//);
         assert.ok(fs.existsSync(path.join(exportDir, scene.src)), `${scene.src} was copied`);
@@ -205,7 +231,7 @@ test('uploaded video: cut, re-trim, whole-video scene and shot detection', { tim
 });
 
 test('a rejected edit and a failed republish keep existing choices and the playable copy', async () => {
-    const { data: { projectId } } = await api('POST', '/api/projects/sample', {});
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', { sample: 'doors' });
     createdProjects.add(projectId);
     const { data } = await api('GET', '/api/studio/' + projectId);
     const sceneId = data.project.start_clip_id;
@@ -249,7 +275,7 @@ test('a rejected edit and a failed republish keep existing choices and the playa
 });
 
 test('deleting a project keeps captions used by a copy until its final reference is removed', async () => {
-    const sample = await api('POST', '/api/projects/sample', {});
+    const sample = await api('POST', '/api/projects/sample', { sample: 'doors' });
     const { projectId } = sample.data;
     createdProjects.add(projectId);
     const { data } = await api('GET', '/api/studio/' + projectId);
@@ -272,7 +298,7 @@ test('deleting a project keeps captions used by a copy until its final reference
 
 test('regular and chunked audio uploads keep their labels and reject unplayable files', async t => {
     const { randomUUID, createHash } = require('node:crypto');
-    const { data: { projectId } } = await api('POST', '/api/projects/sample', {});
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', { sample: 'doors' });
     createdProjects.add(projectId);
     const score = path.join(tmpDir, 'score.wav');
     execFileSync(ffmpegPath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=0.3', score]);
@@ -311,7 +337,7 @@ test('regular and chunked audio uploads keep their labels and reject unplayable 
 
 test('mix moving and silent sources, reuse and recut independently, then duplicate and publish', { timeout: 120000 }, async () => {
     const assembly = require('../lib/assembly');
-    const { data: { projectId } } = await api('POST', '/api/projects/sample', {});
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', { sample: 'doors' });
     createdProjects.add(projectId);
     const studio = async id => (await api('GET', '/api/studio/' + id)).data;
     const initial = await studio(projectId);

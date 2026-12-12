@@ -107,6 +107,26 @@ const ChoicePointEditor = {
             <input class="input" aria-label="Choice question" v-model="point.prompt" placeholder="e.g. What should she do?" maxlength="160" @input="save">
         </div>
 
+        <div class="decision-appearance">
+            <label class="field">
+                <span class="label">Menu style</span>
+                <select class="select select-sm" aria-label="Menu style" v-model="point.menuStyle" @change="save">
+                    <option value="glass">Glass</option>
+                    <option value="minimal">Minimal</option>
+                    <option value="posters">Scene posters</option>
+                </select>
+            </label>
+            <label class="field">
+                <span class="label">Position</span>
+                <select class="select select-sm" aria-label="Menu position" v-model="point.menuPosition" @change="save">
+                    <option value="auto">Auto</option>
+                    <option value="top">Top</option>
+                    <option value="bottom">Bottom</option>
+                </select>
+            </label>
+        </div>
+        <p v-if="point.menuStyle === 'posters'" class="hint">Viewers see a thumbnail of each destination before choosing.</p>
+        <p v-if="clip.subtitle_path && point.menuPosition === 'auto'" class="hint">Auto places the menu above the scene when captions are on.</p>
         <div v-for="(choice, index) in point.choices" :key="choice.key" class="choice-card" :class="{ 'is-focused': isFocused(choice), 'is-incomplete': choice.action === 'scene' && !choice.to }" :data-choice="choice.key">
             <div class="choice-top">
                 <span class="choice-num">{{ index + 1 }}</span>

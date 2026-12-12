@@ -25,6 +25,7 @@
  *     choicePoints: [{
  *       id, sceneId, time,               // when the choices appear (seconds)
  *       prompt,                          // optional question shown above the choices
+ *       menuStyle, menuPosition,        // glass | minimal | posters, auto | top | bottom
  *       timeLimit,                       // countdown in seconds, 0 = wait
  *       shuffle, pause,                  // shuffle order / pause video while choosing
  *       choices: [{
@@ -149,6 +150,13 @@
         };
     }
 
+    function normalizeMenu(menuStyle, menuPosition) {
+        return {
+            menuStyle: ['minimal', 'posters'].includes(menuStyle) ? menuStyle : 'glass',
+            menuPosition: ['top', 'bottom'].includes(menuPosition) ? menuPosition : 'auto'
+        };
+    }
+
     // Normalises a story so every consumer sees the same, safe shape.
     // References to scenes that do not exist are cleared (and choices that
     // lose their target are marked `incomplete`) rather than throwing, so a
@@ -195,6 +203,7 @@
                 timeLimit: Math.max(0, num(point.timeLimit, 0)),
                 shuffle: bool(point.shuffle),
                 pause: bool(point.pause),
+                ...normalizeMenu(point.menuStyle, point.menuPosition),
                 choices
             });
         });
@@ -778,6 +787,7 @@
     return {
         STORY_VERSION,
         END_POINT_WINDOW,
+        normalizeMenu,
         normalizeStory,
         analyzeStory,
         createEngine,

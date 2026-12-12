@@ -63,6 +63,7 @@ public/exports/*
 !docs/screenshots/sequence.png
 !docs/screenshots/movies.png
 !docs/screenshots/choice-mobile.png
+!docs/screenshots/decision.png
 !docs/screenshots/cutter-mobile.png
 *.gif
 *.webp

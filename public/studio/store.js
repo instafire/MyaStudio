@@ -223,11 +223,11 @@ export async function createProject(title, files = []) {
     }
 }
 
-export async function createSample() {
+export async function createSample(sample = 'signal') {
     if (store.buildingSample) return;
     store.buildingSample = true;
     try {
-        const result = await api.post('/api/projects/sample', {});
+        const result = await api.post('/api/projects/sample', { sample });
         go('#/movie/' + result.projectId);
     } catch (err) {
         fail(err, 'Could not build the sample');
@@ -800,6 +800,8 @@ export function ensureEndPoint(clip) {
         timeLimit: 0,
         shuffle: false,
         pause: false,
+        menuStyle: 'glass',
+        menuPosition: 'auto',
         choices: []
     });
     points.push(point);
@@ -891,6 +893,8 @@ export function addMoment(clip, at = null) {
         timeLimit: 8,
         shuffle: false,
         pause: false,
+        menuStyle: 'glass',
+        menuPosition: 'auto',
         // A moment during a scene is usually an optional detour: one choice
         // that comes back here afterwards, and "Keep watching" to carry on.
         choices: [

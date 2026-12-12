@@ -51,7 +51,7 @@ test('another successful write cannot clear a failed save, and retry preserves i
 });
 
 test('the same logic ID in two imported scenes produces two independent decisions', () => {
-    const sample = sampleMovie();
+    const sample = sampleMovie(undefined, 'doors');
     sample.edges.push({ ...sample.edges[0], id: 3, from_id: 'red', to_id: 'garden', label: 'Go outside' });
     const story = buildStory(sample);
     assert.equal(story.choicePoints.length, 2);
@@ -65,7 +65,7 @@ test('the same logic ID in two imported scenes produces two independent decision
 });
 
 test('jumping to a later decision skips earlier moments and survives resuming on the last frame', () => {
-    const story = buildStory(sampleMovie());
+    const story = buildStory(sampleMovie(undefined, 'doors'));
     story.choicePoints.unshift({ ...story.choicePoints[0], id: 'earlier', time: 1 });
     const engine = createEngine(story);
     assert.deepEqual(engine.start('hallway', 1), { type: 'play', sceneId: 'hallway', time: 4, showPointId: 'doors' });
@@ -113,7 +113,7 @@ test('captions round-trip settings and text and warn about overlap', async () =>
 
 test('saved clips stay outside the story and imported edit decisions are remapped', () => {
     const assembly = require('../lib/assembly');
-    const sample = sampleMovie();
+    const sample = sampleMovie(undefined, 'doors');
     sample.clips.push({ unique_id: 'spare', name: 'Spare', in_bin: 1, filepath: '/clips/spare.mp4' });
     assert.equal(buildStory(sample).scenes.length, 3);
     const part = { videoId: 3, start: 0, end: 1.5 };
@@ -123,4 +123,39 @@ test('saved clips stay outside the story and imported edit decisions are remappe
     assert.throws(() => assembly.normalize({ parts: Array(17).fill(part) }));
     assert.throws(() => assembly.normalize({ parts: [{ ...part, speed: 0 }] }));
     assert.throws(() => assembly.normalize({ parts: [{ ...part, fit: 'unknown' }] }));
+});
+
+test('Last Signal has four playable routes with a distinct ending on each one', () => {
+    const story = buildStory(sampleMovie());
+    assert.equal(story.title, 'Last Signal');
+    assert.equal(story.scenes.length, 7);
+    assert.equal(story.choicePoints.length, 3);
+    const endings = new Set();
+    for (const first of [0, 1]) {
+        for (const second of [0, 1]) {
+            const engine = createEngine(story);
+            engine.start();
+            for (const index of [first, second]) {
+                const due = engine.pointDue(6);
+                assert.equal(due.choices.length, 2);
+                assert.equal(due.point.time + due.point.timeLimit, engine.currentScene().duration);
+                assert.equal(engine.choose(due.point.id, due.choices[index].id).type, 'play');
+            }
+            endings.add(engine.sceneEnded().ending.title);
+            assert.ok(engine.canGoBack());
+        }
+    }
+    assert.deepEqual([...endings], ['Seven More Years', 'A Perfect Landing', 'The Lost Years', 'Beyond Time']);
+});
+
+test('old or unrecognized menu settings normalize to glass with automatic placement', () => {
+    const movie = sampleMovie();
+    for (const edge of movie.edges) {
+        edge.menu_style = 'unknown';
+        edge.menu_position = 'left';
+    }
+    for (const point of buildStory(movie).choicePoints) {
+        assert.equal(point.menuStyle, 'glass');
+        assert.equal(point.menuPosition, 'auto');
+    }
 });

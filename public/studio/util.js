@@ -92,7 +92,7 @@ export function initials(title) {
 
 // ---- Choice points ---------------------------------------------------------
 // The studio edits choice points with this client model:
-//   { id, time, prompt, timeLimit, shuffle, pause, choices: [choice] }
+//   { id, time, prompt, timeLimit, shuffle, pause, menuStyle, menuPosition, choices: [choice] }
 //   choice = { key, label, action, to, returnHere, setFlag, requireFlag, isDefault, image, color }
 
 export function newChoice(extra = {}) {
@@ -128,6 +128,7 @@ export function pointsFromEdges(edges) {
                 timeLimit: Math.max(0, Number(edge.time_limit) || 0),
                 shuffle: !!Number(edge.shuffle_choices),
                 pause: !!Number(edge.pause_on_show),
+                ...window.MyaStory.normalizeMenu(edge.menu_style, edge.menu_position),
                 choices: []
             };
             points.set(key, point);
@@ -159,6 +160,8 @@ export function pointsToPayload(points) {
         timeLimit: Number(point.timeLimit) || 0,
         shuffle: !!point.shuffle,
         pause: !!point.pause,
+        menuStyle: point.menuStyle,
+        menuPosition: point.menuPosition,
         choices: point.choices.map(choice => ({
             label: choice.label || '',
             action: choice.action || 'scene',
@@ -219,6 +222,8 @@ export function buildStory(project, clips, pointsByScene) {
                 timeLimit: point.timeLimit,
                 shuffle: point.shuffle,
                 pause: point.pause,
+                menuStyle: point.menuStyle,
+                menuPosition: point.menuPosition,
                 choices: point.choices.map(choice => ({
                     id: choice.key,
                     label: choice.label,

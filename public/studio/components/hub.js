@@ -7,11 +7,16 @@ import { PreviewModal } from './preview.js';
 import { HelpModal } from './help.js';
 
 const { ref, computed, onMounted, watch } = Vue;
-const stills = [
-    { key: 'hallway', name: 'The Hallway' },
-    { key: 'red', name: 'The Red Door' },
-    { key: 'garden', name: 'The Garden' }
-];
+const samples = {
+    signal: {
+        title: 'Last Signal', scenes: 7, choices: 6, endings: 4,
+        synopsis: 'Seven years after your sister disappeared, her voice breaks the silence. Can you bring her home?'
+    },
+    doors: {
+        title: 'The Two Doors', scenes: 3, choices: 2, endings: 2,
+        synopsis: 'A traveler stands between two worlds. Which door will you open?'
+    }
+};
 
 export const ProjectHub = {
     name: 'ProjectHub',
@@ -22,7 +27,8 @@ export const ProjectHub = {
         const sortBy = ref('recent');
         const view = ref('grid');
         const showcase = ref(true);
-        const still = ref('hallway');
+        const sample = ref('signal');
+        const feature = computed(() => samples[sample.value]);
         const importInput = ref(null);
         const footage = ref(null);
         const dragging = ref(false);
@@ -77,10 +83,10 @@ export const ProjectHub = {
                 creating.value = false;
             }
         };
-        const play = () => { store.preview = { sample: true }; };
+        const play = () => { store.preview = { sample: sample.value }; };
         const open = project => go('#/movie/' + project.id);
         return {
-            store, failedPosters, query, sorted, sortBy, view, stills, still, showcase, importInput, footage, dragging, creating,
+            store, failedPosters, query, sorted, sortBy, view, samples, sample, feature, showcase, importInput, footage, dragging, creating,
             startWithMedia, newMovie, onImport, open, timeAgo, initials, loadProjects, play,
             createSample, renameProject, duplicateProject, deleteProject, exportProject
         };
@@ -101,20 +107,20 @@ export const ProjectHub = {
 
         <main class="hub-inner">
             <section v-if="showcase" class="showcase" aria-label="Sample movie">
-                <img class="showcase-art" :src="'/studio/sample/' + still + '.webp'" alt="">
+                <img class="showcase-art" :src="'/studio/sample/' + (sample === 'doors' ? 'hallway' : 'signal') + '.webp'" alt="">
                 <div class="showcase-copy">
                     <div class="sample-kicker"><icon name="branch" />Interactive sample</div>
-                    <h1>The Two Doors</h1>
-                    <div class="sample-stats"><span>3 scenes</span><span>2 choices</span><span>2 endings</span></div>
-                    <p>Choose a door to discover where it leads. Open a copy to see how the story branches.</p>
+                    <h1>{{ feature.title }}</h1>
+                    <div class="sample-stats"><span>{{ feature.scenes }} scenes</span><span>{{ feature.choices }} choices</span><span>{{ feature.endings }} endings</span></div>
+                    <p>{{ feature.synopsis }}</p>
                     <div class="row">
                         <button class="btn btn-primary" type="button" @click="play"><icon name="play" />Play sample</button>
-                        <button class="btn edit-copy" type="button" @click="createSample" :disabled="store.buildingSample"><span v-if="store.buildingSample" class="spinner"></span><icon v-else name="layout" />Edit a copy</button>
+                        <button class="btn edit-copy" type="button" @click="createSample(sample)" :disabled="store.buildingSample"><span v-if="store.buildingSample" class="spinner"></span><icon v-else name="layout" />Edit a copy</button>
                     </div>
                 </div>
-                <div class="stills" role="group" aria-label="Scene artwork">
-                    <button v-for="item in stills" :key="item.key" type="button" :aria-label="'Show ' + item.name" :title="item.name" :aria-pressed="still === item.key" @click="still = item.key">
-                        <img :src="'/studio/sample/' + item.key + '.webp'" alt="">
+                <div class="sample-picker" role="group" aria-label="Sample movies">
+                    <button v-for="(movie, key) in samples" :key="key" type="button" :aria-pressed="sample === key" @click="sample = key">
+                        <span></span>{{ movie.title }}
                     </button>
                 </div>
                 <button class="icon-btn sample-close" type="button" @click="showcase = false" title="Hide sample" aria-label="Hide sample"><icon name="x" /></button>

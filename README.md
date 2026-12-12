@@ -4,7 +4,7 @@
 
 Upload your videos, cut them into scenes, connect the scenes with choices, preview every path, and publish a self-contained player.
 
-![The Two Doors in MyaStudio with two connected endings and a live story check](docs/screenshots/studio.png)
+![Last Signal in MyaStudio with seven scenes, four endings and a live story check](docs/screenshots/studio.png)
 
 [Browse the movie library](docs/screenshots/movies.png) · [Trim a scene on a phone](docs/screenshots/cutter-mobile.png) · [See a viewer decision](docs/screenshots/choice-mobile.png)
 
@@ -46,7 +46,20 @@ On Windows you can also run `.\start-mya-studio.ps1 -Detach`.
 - **Studio:** http://127.0.0.1:3000
 - **Feed of published movies:** http://127.0.0.1:3001
 
-Choose **Play sample** to try *The Two Doors* without creating a project. Choose **Edit a copy** to explore its timer, change the two endings or make new cuts from its three source clips. The sample uses original AI-generated stills and synthesized sound. You can hide it from the library and bring it back later.
+Choose **Play sample** for *Last Signal*. Seven years after your sister vanishes, you pick up a signal from her ship. Two decisions on each route lead to four endings. The seven animated clips include an original stereo score and on-screen narration. **Edit a copy** adds independent sources and a connected story map to your library. The shorter *The Two Doors* sample is also available from the movie picker.
+
+![The first decision in Last Signal with two compact answers and a countdown](docs/screenshots/decision.png)
+
+### Design a decision
+
+In a scene's **Choices** panel or a moment during the scene, set **Menu style** and **Position** under the question. Use **Test choice** to jump to the decision.
+
+- **Glass** uses compact, translucent buttons. **Minimal** uses simple text and a line. Both keep destination artwork hidden unless a custom image is supplied.
+- **Scene posters** previews each destination with a small thumbnail. If artwork is missing the label stays usable.
+- **Auto** puts the menu at the bottom and moves it to the top when captions are enabled on a subtitled scene. Use **Top** or **Bottom** to keep a particular area clear.
+- The clock marks the answer selected on timeout. Click the countdown to pause or resume. Number keys select an answer, and arrow keys move focus.
+
+The shared player applies these settings in previews and new exports. Republish an existing movie to include the updated player in its ZIP.
 
 ## 🎬 Making a movie
 
@@ -144,7 +157,7 @@ MyaStudio is a local-only server with no authentication, so it must never be exp
 
 ### Story format
 
-Published movies ship a `story.json` (version 2): `scenes` (video, poster, duration, `next`, `ending`), and `choicePoints` (scene, time, prompt, countdown, shuffle, pause, and `choices` with `action` of `scene`, `end`, `dismiss` or the legacy `next`). See the header of `public/player/story-core.js` for the full shape.
+Published movies ship a `story.json` (version 2): `scenes` (video, poster, duration, `next`, `ending`), and `choicePoints` (scene, time, prompt, countdown, shuffle, pause, `menuStyle`, `menuPosition`, and `choices` with `action` of `scene`, `end`, `dismiss` or the legacy `next`). See the header of `public/player/story-core.js` for the full shape.
 
 ---
 
@@ -156,7 +169,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, both sample endings, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
+The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
 The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 

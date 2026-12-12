@@ -17,6 +17,8 @@
     }
 
     const ICONS = {
+        arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>',
+        clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
         play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
         pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
         back10: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/><text x="12" y="15.6" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Inter, system-ui, sans-serif">10</text></svg>',
@@ -101,7 +103,8 @@
         root.setAttribute('aria-label', story.title + ' (interactive movie)');
 
         // ---- DOM -------------------------------------------------------------
-        const stage = h('div', { class: 'mp-stage' });
+        const ambient = h('div', { class: 'mp-ambient', 'aria-hidden': 'true' });
+        const stage = h('div', { class: 'mp-stage' }, [ambient]);
         const pool = [];
         for (let i = 0; i < poolSize; i++) {
             const video = h('video', { class: 'mp-video', playsinline: true, 'webkit-playsinline': true, preload: 'auto' });
@@ -134,8 +137,12 @@
         const timerFill = h('span', { class: 'mp-timer-fill' });
         const timerEl = h('div', { class: 'mp-timer', hidden: true, role: 'timer' }, [timerFill]);
         const timerText = h('span', { class: 'mp-timer-text', hidden: true, text: '' });
+        const timerIcon = h('span', { class: 'mp-timer-icon', html: ICONS.pause });
+        const timerButton = h('button', {
+            type: 'button', class: 'mp-timer-button', hidden: true, on: { click: togglePlay }
+        }, [timerIcon, timerText]);
         const choiceList = h('div', { class: 'mp-choice-list', role: 'group', 'aria-label': 'Choices' });
-        const choicesEl = h('div', { class: 'mp-choices', 'aria-hidden': 'true' }, [promptEl, timerEl, timerText, choiceList]);
+        const choicesEl = h('div', { class: 'mp-choices', 'aria-hidden': 'true' }, [promptEl, choiceList, h('div', { class: 'mp-countdown' }, [timerEl, timerButton])]);
 
         const progressBuffer = h('span', { class: 'mp-progress-buffer' });
         const progressFill = h('span', { class: 'mp-progress-fill' });
@@ -429,6 +436,8 @@
         function updateSceneUi(scene) {
             // Scene names can spoil what's coming, so viewers only see the
             // movie title; creators previewing see where they are.
+            ambient.style.backgroundImage = scene.poster ? cssUrl(scene.poster) : '';
+            root.classList.toggle('mp-wide-film', activeVideo.videoWidth > activeVideo.videoHeight * 1.3);
             sceneNameEl.textContent = isPreview ? scene.name : '';
             nowEl.textContent = isPreview ? scene.name : '';
             prevChoiceBtn.disabled = !engine.canGoBack();
@@ -595,39 +604,37 @@
             if (!choices || !choices.length) return;
             if (choice && choice.point.id === point.id) return;
             closeChoices();
-            // A choice with no artwork of its own falls back to its target
-            // scene's poster, and the card class is per-button, not global:
-            // the old code gave EVERY button the card class when ANY choice
-            // had an image, so imageless choices rendered as empty black
-            // tiles (Two Doors demo: "Open the red door" was black while
-            // "Enter the garden" showed its colour bars). A broken image
-            // file degrades to a plain text button instead of a black tile.
-            const scenePoster = id => {
-                const scene = (story.scenes || []).find(item => item.id === id);
-                return scene ? scene.poster : null;
-            };
-            const choiceImage = item => item.image || (item.action === 'scene' ? scenePoster(item.to) : null);
-            const hasImages = choices.some(item => choiceImage(item));
+            // Keep plot reveals out of the menu unless the creator opts into
+            // scene posters or supplied custom choice artwork.
+            choicesEl.dataset.style = point.menuStyle;
+            const automatic = point.timeLimit > 0 ? engine.defaultChoice(point, choices) : null;
             choiceList.innerHTML = '';
             choicesEl.scrollTop = 0;
             choiceList.scrollTop = 0;
-            choiceList.style.setProperty('--mp-count', String(choices.length <= 4 ? choices.length : Math.ceil(choices.length / 2)));
+            choiceList.style.setProperty('--mp-count', String(Math.min(3, choices.length === 4 ? 2 : choices.length)));
             const buttons = choices.map((item, index) => {
                 const visited = !!engine.state.visitedChoices[item.id];
-                const image = choiceImage(item);
+                const target = item.action === 'scene' && engine.scene(item.to);
+                const image = point.menuStyle === 'posters'
+                    ? item.image || target?.poster
+                    : item.image !== target?.poster ? item.image : null;
+                const isDefault = item === automatic;
+                const label = item.label || 'Continue';
                 const button = h('button', {
-                    class: 'mp-choice' + (image ? ' mp-choice-card' : '') + (item.isDefault && point.timeLimit > 0 ? ' is-default' : ''),
+                    class: 'mp-choice' + (isDefault ? ' is-default' : ''),
                     type: 'button',
-                    'aria-label': (item.label || 'Choice') + (visited ? ' (already watched)' : '')
+                    'aria-label': label + (visited ? ' (already watched)' : ''),
+                    'aria-keyshortcuts': index < 9 ? String(index + 1) : null,
+                    'aria-description': isDefault ? 'Selected when time runs out' : null,
+                    title: isDefault ? 'Selected when time runs out' : null
                 }, [
-                    choices.length > 1 && !hasImages ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null,
-                    visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null,
-                    image ? h('img', { src: image, alt: '', on: { error: event => {
-                        const failed = event.currentTarget;
-                        if (failed) failed.remove();
-                        button.classList.remove('mp-choice-card');
-                    } } }) : null,
-                    h('span', { class: 'mp-choice-label', text: item.label || 'Continue' })
+                    choices.length > 1 && index < 9 ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null,
+                    image ? h('img', { src: image, alt: '', on: { error: event => event.currentTarget.remove() } }) : null,
+                    h('span', { class: 'mp-choice-label' }, [
+                        h('span', { text: label }),
+                        visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null
+                    ]),
+                    h('span', { class: 'mp-choice-icon', html: isDefault ? ICONS.clock : ICONS.arrow })
                 ]);
                 button.addEventListener('click', () => pick(item, false));
                 return button;
@@ -636,7 +643,11 @@
             promptEl.textContent = point.prompt || '';
             const limit = Number(point.timeLimit) || 0;
             timerEl.hidden = !(limit > 0);
-            timerText.hidden = !(limit > 0);
+            timerText.hidden = timerButton.hidden = !(limit > 0);
+            placeMenu(point);
+            root.classList.remove('mp-hide-cursor');
+            window.clearTimeout(controlsTimer);
+            updateTimerButton();
             timerText.textContent = limit > 0 ? Math.ceil(limit) + 's left' : '';
             timerFill.style.transform = 'scaleX(1)';
             choice = { point, choices, buttons, limit, elapsed: 0, last: performance.now(), chosen: false, holding: false };
@@ -656,6 +667,18 @@
             startLoop();
         }
 
+        function placeMenu(point) {
+            const captions = prefs.captions && !!engine.currentScene()?.subtitles;
+            root.classList.toggle('mp-menu-top', point.menuPosition === 'top' || (point.menuPosition === 'auto' && captions));
+        }
+
+        function updateTimerButton() {
+            const label = pausedByUser ? 'Resume countdown' : 'Pause countdown';
+            timerButton.setAttribute('aria-label', label);
+            timerButton.title = label;
+            timerIcon.innerHTML = pausedByUser ? ICONS.play : ICONS.pause;
+        }
+
         function updateTimer() {
             if (!choice || !choice.limit || choice.chosen) return;
             const now = performance.now();
@@ -665,8 +688,11 @@
             if (!pausedByUser) choice.elapsed += delta;
             const left = Math.max(0, choice.limit - choice.elapsed);
             timerFill.style.transform = 'scaleX(' + (left / choice.limit).toFixed(4) + ')';
-            timerEl.setAttribute('aria-label', Math.ceil(left) + ' seconds left to choose');
-            timerText.textContent = Math.ceil(left) + 's left';
+            if (choice.seconds !== Math.ceil(left)) {
+                timerEl.setAttribute('aria-label', Math.ceil(left) + ' seconds left to choose');
+                choice.seconds = Math.ceil(left);
+                timerText.textContent = Math.ceil(left) + 's left';
+            }
             if (left <= 0) pick(engine.defaultChoice(choice.point, choice.choices), true);
         }
 
@@ -679,6 +705,8 @@
             choicesEl.classList.add('has-chosen');
             trackChoice(item);
             const command = engine.choose(choice.point.id, item.id);
+            // A paused countdown should never strand a “Keep watching” path.
+            if (command?.type === 'resume') pausedByUser = false;
             renderFlags();
             emit('choice', { pointId: choice.point.id, choiceId: item.id, automatic: !!automatic });
             window.setTimeout(() => {
@@ -692,7 +720,7 @@
             if (!choice) return;
             choice = null;
             syncLayers();
-            root.classList.remove('mp-choosing');
+            root.classList.remove('mp-choosing', 'mp-menu-top');
             choicesEl.classList.remove('is-open', 'has-chosen');
             choicesEl.setAttribute('aria-hidden', 'true');
             window.setTimeout(() => { if (!choice) choiceList.innerHTML = ''; }, 280);
@@ -868,6 +896,14 @@
 
         function togglePlay() {
             if (!activeVideo || ended) return;
+            // A held frame has no media playback to resume. In particular,
+            // calling play() after 'ended' would replay the entire scene.
+            if (choice?.chosen) return;
+            if (choice && (choice.holding || choice.point.pause || activeVideo.ended)) {
+                pausedByUser = !pausedByUser;
+                updateTimerButton();
+                return;
+            }
             if (activeVideo.paused) {
                 pausedByUser = false;
                 if (activeVideo.ended && !choice) return run(engine.sceneEnded());
@@ -878,6 +914,7 @@
                 activeVideo.pause();
                 if (!music.paused) music.pause();
             }
+            if (choice) updateTimerButton();
         }
 
         function seekTo(time) {
@@ -907,6 +944,7 @@
 
         function toggleCaptions() {
             prefs.captions = !prefs.captions;
+            if (choice) placeMenu(choice.point);
             storageSet(prefsKey, prefs);
             applyCaptions(activeVideo);
             ccBtn.setAttribute('aria-pressed', prefs.captions ? 'true' : 'false');
@@ -1015,6 +1053,7 @@
 
         // ---- Controls visibility --------------------------------------------------------
         function showControls() {
+            if (choice) return;
             root.classList.add('mp-controls-visible');
             root.classList.remove('mp-hide-cursor');
             scheduleControlsHide();
@@ -1025,7 +1064,7 @@
         function scheduleControlsHide() {
             window.clearTimeout(controlsTimer);
             controlsTimer = window.setTimeout(() => {
-                if (!activeVideo || activeVideo.paused || dragging || controls.matches(':hover') || controls.contains(document.activeElement)) return;
+                if (!activeVideo || activeVideo.paused || choice || dragging || controls.matches(':hover') || controls.contains(document.activeElement)) return;
                 hideControls();
                 root.classList.add('mp-hide-cursor');
             }, 2600);
@@ -1095,7 +1134,7 @@
                 case ' ':
                 case 'k':
                 case 'K':
-                    if (target && target.tagName === 'BUTTON' && target !== hit) return;
+                    if (key === ' ' && target && target.tagName === 'BUTTON' && target !== hit) return;
                     event.preventDefault();
                     togglePlay();
                     showControls();

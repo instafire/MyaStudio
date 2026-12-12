@@ -202,7 +202,7 @@ test('3: choice images fall back to the target scene poster', async () => {
     assert.equal(gardenChoice.image, '/thumbnails/custom-garden.jpg', 'an edge thumbnail still wins');
 
     // Same guarantee through the live preview path (the Two Doors demo).
-    const sample = await api('POST', '/api/projects/sample', {});
+    const sample = await api('POST', '/api/projects/sample', { sample: 'doors' });
     assert.equal(sample.status, 200, JSON.stringify(sample.data));
     createdProjects.add(sample.data.projectId);
     const preview = await api('GET', `/preview/${sample.data.projectId}`);
@@ -272,7 +272,7 @@ test('2e: chunked uploads verify per-chunk SHA-256 and complete only when whole'
 });
 
 test('2c: a 2-clip MP4 export honours crossfade', { timeout: 120000 }, async () => {
-    const sample = await api('POST', '/api/projects/sample', {});
+    const sample = await api('POST', '/api/projects/sample', { sample: 'doors' });
     assert.equal(sample.status, 200, JSON.stringify(sample.data));
     createdProjects.add(sample.data.projectId);
     const studio = await api('GET', `/api/studio/${sample.data.projectId}`);

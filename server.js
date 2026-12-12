@@ -172,6 +172,8 @@ let db;
         `ALTER TABLE clips ADD COLUMN is_ending INTEGER DEFAULT 0`,
         `ALTER TABLE clips ADD COLUMN ending_title TEXT`,
         `ALTER TABLE edges ADD COLUMN pause_on_show INTEGER DEFAULT 0`,
+        `ALTER TABLE edges ADD COLUMN menu_style TEXT DEFAULT 'glass'`,
+        `ALTER TABLE edges ADD COLUMN menu_position TEXT DEFAULT 'auto'`,
         `ALTER TABLE edges ADD COLUMN prompt TEXT`,
         `ALTER TABLE projects ADD COLUMN updated_at DATETIME`
     ];
@@ -1417,8 +1419,8 @@ app.post('/api/projects', async (req, res) => {
 app.get('/preview/sample', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(buildPlayerPageHtml({
-        story: storyLib.buildStory(sampleMovie()), assetBase: '/player/',
-        mode: 'preview', storageKey: 'sample', manifest: false
+        story: storyLib.buildStory(sampleMovie(undefined, req.query.sample)), assetBase: '/player/',
+        mode: 'preview', storageKey: req.query.sample === 'doors' ? 'sample' : 'sample-signal', manifest: false
     }));
 });
 
@@ -1426,7 +1428,7 @@ app.post('/api/projects/sample', async (req, res) => {
     const createdFiles = [];
     try {
         ensureDbReady();
-        const { project, clips, edges } = sampleMovie(() => uuidv4());
+        const { project, clips, edges } = sampleMovie(() => uuidv4(), req.body?.sample);
         const title = String(req.body?.title || project.title).trim().slice(0, 120) || project.title;
         // Each copy has real source videos, so the cutter and re-trim tools work too.
         for (const clip of clips) {
@@ -1443,8 +1445,8 @@ app.post('/api/projects/sample', async (req, res) => {
         let projectId;
         try {
             const result = await db.run(
-                'INSERT INTO projects (title, genre, synopsis, start_clip_id, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)',
-                [title, project.genre, project.synopsis, project.start_clip_id]
+                'INSERT INTO projects (title, genre, synopsis, start_clip_id, theme_color, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
+                [title, project.genre, project.synopsis, project.start_clip_id, project.theme_color || '#3b82f6']
             );
             projectId = result.lastID;
             for (const clip of clips) {
@@ -3654,6 +3656,7 @@ app.post('/api/scene/choices', async (req, res) => {
                 timeLimit: timeLimit > 0 ? Math.min(600, timeLimit) : null,
                 shuffle: safe.shuffle ? 1 : 0,
                 pause: safe.pause ? 1 : 0,
+                ...storyCore.normalizeMenu(safe.menuStyle, safe.menuPosition),
                 prompt: String(safe.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 160) || null,
                 choices
             };
@@ -3665,10 +3668,11 @@ app.post('/api/scene/choices', async (req, res) => {
             for (const point of points) {
                 for (const choice of point.choices) {
                     await db.run(
-                        `INSERT INTO edges (project_id, from_id, to_id, label, text_color, trigger_time, logic_id, return_to_main, set_var, req_var, action_type, time_limit, is_default, shuffle_choices, pause_on_show, prompt, thumbnail)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        `INSERT INTO edges (project_id, from_id, to_id, label, text_color, trigger_time, logic_id, return_to_main, set_var, req_var, action_type, time_limit, is_default, shuffle_choices, pause_on_show, prompt, thumbnail, menu_style, menu_position)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                         [project.id, clip.unique_id, choice.to, choice.label, choice.color, point.time, point.id, choice.returnHere,
-                            choice.setFlag, choice.requireFlag, choice.actionType, point.timeLimit, choice.isDefault, point.shuffle, point.pause, point.prompt, choice.image]
+                            choice.setFlag, choice.requireFlag, choice.actionType, point.timeLimit, choice.isDefault, point.shuffle, point.pause, point.prompt, choice.image,
+                            point.menuStyle, point.menuPosition]
                     );
                 }
             }
@@ -3923,6 +3927,13 @@ app.post('/api/publish', async (req, res) => {
         await fs.ensureDir(path.join(exportPath, 'player'));
         for (const file of PLAYER_ASSET_FILES) {
             await fs.copy(path.join(__dirname, 'public', 'player', file), path.join(exportPath, 'player', file));
+        }
+
+        // Keep the player stylesheet's relative URLs working inside standalone ZIPs.
+        for (const family of ['inter', 'space-grotesk']) {
+            for (const file of [family + '.woff2', family + '-LICENSE.txt']) {
+                await fs.copy(path.join(__dirname, 'public', 'studio', 'fonts', file), path.join(exportPath, 'studio', 'fonts', file));
+            }
         }
 
         const publicRoot = path.join(__dirname, 'public');
