@@ -165,23 +165,30 @@ export const TimeField = {
         min: { type: Number, default: 0 },
         max: { type: Number, default: Infinity },
         ariaLabel: { type: String, default: 'Time' },
+        precise: Boolean,
         small: Boolean
     },
     emits: ['update:modelValue', 'commit'],
     setup(props, { emit }) {
-        const text = ref(fmtPrecise(props.modelValue));
+        const format = seconds => {
+            if (!props.precise) return fmtPrecise(seconds);
+            const ms = Math.round(seconds * 1000);
+            return Math.floor(ms / 60000) + ':' + ((ms % 60000) / 1000).toFixed(3).padStart(6, '0');
+        };
+        const text = ref(format(props.modelValue));
         const editing = ref(false);
-        watch(() => props.modelValue, value => { if (!editing.value) text.value = fmtPrecise(value); });
+        watch(() => props.modelValue, value => { if (!editing.value) text.value = format(value); });
         const commit = () => {
             editing.value = false;
             const parsed = parseTime(text.value);
             if (parsed === null) {
-                text.value = fmtPrecise(props.modelValue);
+                text.value = format(props.modelValue);
                 return;
             }
             const value = Math.min(props.max, Math.max(props.min, parsed));
-            text.value = fmtPrecise(value);
-            emit('update:modelValue', Math.round(value * 100) / 100);
+            text.value = format(value);
+            const factor = props.precise ? 1000 : 100;
+            emit('update:modelValue', Math.round(value * factor) / factor);
             emit('commit', value);
         };
         return { text, editing, commit };

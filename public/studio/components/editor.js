@@ -7,6 +7,7 @@ import {
 import { Library } from './library.js';
 import { StoryMap } from './storymap.js';
 import { Inspector } from './inspector.js';
+import { CaptionEditor } from './captions.js';
 import { Cutter } from './cutter.js';
 import { PreviewModal } from './preview.js';
 import { PublishModal } from './publish.js';
@@ -16,7 +17,7 @@ const { ref, computed, watch, onMounted, onBeforeUnmount } = Vue;
 
 export const Editor = {
     name: 'Editor',
-    components: { Library, StoryMap, Inspector, Cutter, PreviewModal, PublishModal, HelpModal },
+    components: { Library, StoryMap, Inspector, Cutter, CaptionEditor, PreviewModal, PublishModal, HelpModal },
     setup() {
         const title = ref('');
         const dragDepth = ref(0);
@@ -53,9 +54,9 @@ export const Editor = {
             store.mobilePanel = 'right';
         };
 
-        const overlay = computed(() => !!(store.cutter || store.preview || store.publishOpen || store.dialog || store.helpOpen));
+        const overlay = computed(() => !!(store.captionEditor || store.cutter || store.preview || store.publishOpen || store.dialog || store.helpOpen));
         watch(overlay, active => {
-            if (active) document.querySelector('.scene-preview video')?.pause();
+            if (active) document.querySelectorAll('.scene-preview video, .bin-card video').forEach(video => video.pause());
         });
         const toggleLibrary = () => {
             if (matchMedia('(max-width: 900px)').matches) {
@@ -110,7 +111,7 @@ export const Editor = {
         };
 
         const beforeUnload = event => {
-            if (store.saving || store.pendingEdits || store.uploads.some(item => !item.error)) {
+            if (store.captionEditor || store.saving || store.pendingEdits || store.uploads.some(item => !item.error)) {
                 event.preventDefault();
                 event.returnValue = '';
             }
@@ -169,6 +170,7 @@ export const Editor = {
             <inspector />
         </div>
         <cutter v-if="store.cutter" />
+        <caption-editor v-if="store.captionEditor" />
         <preview-modal v-if="store.preview" />
         <publish-modal v-if="store.publishOpen" />
         <help-modal v-if="store.helpOpen" />

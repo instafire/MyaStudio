@@ -60,6 +60,7 @@ public/exports/*
 *.png
 !public/og-image.png
 !docs/screenshots/studio.png
+!docs/screenshots/sequence.png
 !docs/screenshots/movies.png
 !docs/screenshots/choice-mobile.png
 !docs/screenshots/cutter-mobile.png

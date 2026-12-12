@@ -18,6 +18,7 @@ export const HelpModal = {
         </div>
         <div class="help-terms">
             <div><b>Media</b><span>Your videos and music stay on this computer. Publishing builds a local player you can download as a ZIP.</span></div>
+            <div><b>Clips</b><span>Save a take or a sequence here for later. Use it as a scene or choose Make interactive to add two choices.</span></div>
             <div><b>Scene</b><span>A part of a video, cut in the cutter. Each scene is a card on the story map.</span></div>
             <div><b>Start scene</b><span>Where the movie begins. The first scene you cut becomes the start automatically.</span></div>
             <div><b>Choices</b><span>Offer a decision during a scene or at the end. You can add a countdown and pick what happens when time runs out.</span></div>
@@ -48,6 +49,8 @@ export const HelpModal = {
                     <span class="kbd">I / O</span><span>Set scene start / end</span>
                     <span class="kbd">← →</span><span>Move 1s (Shift: 5s)</span>
                     <span class="kbd">, .</span><span>Move one frame</span>
+                    <span class="kbd">S / M</span><span>Split shot / add marker</span>
+                    <span class="kbd">Ctrl + Z</span><span>Undo a clip edit. Add Shift to redo.</span>
                     <span class="kbd">1 – 9</span><span>Pick a choice while watching</span>
                     <span class="kbd">B</span><span>Back to the previous choice</span>
                 </div>

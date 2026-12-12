@@ -40,6 +40,7 @@ export const store = reactive({
     toasts: [],
     dialog: null,
     cutter: null,
+    captionEditor: null,
     preview: null,
     publishOpen: false,
     helpOpen: false,
@@ -54,6 +55,11 @@ export const store = reactive({
 window.addEventListener('hashchange', async () => {
     if (store.route.name === 'movie') {
         document.activeElement?.blur();
+        if (store.captionEditor) {
+            history.replaceState(null, '', '#/movie/' + store.route.projectId);
+            toast('Save or close the caption editor first.', 'info');
+            return;
+        }
         if (store.saving || store.uploads.some(item => !item.error) || !(await flushAll())) {
             history.replaceState(null, '', '#/movie/' + store.route.projectId);
             if (!store.saveError) toast('Wait for the current operation to finish.', 'info');
@@ -91,7 +97,8 @@ function usedInStory(id) {
 
 // Every clip that acts as a scene. Whole-video "FULL:" source clips only
 // appear once something in the story uses them.
-export const scenes = computed(() => store.clips.filter(clip => !U.isSourceClip(clip) || usedInStory(clip.unique_id)));
+export const binClips = computed(() => store.clips.filter(clip => Number(clip.in_bin)));
+export const scenes = computed(() => store.clips.filter(clip => !Number(clip.in_bin) && (!U.isSourceClip(clip) || usedInStory(clip.unique_id))));
 export const mapScenes = computed(() => scenes.value.filter(clip => Number(clip.builder_visible) === 1 || (store.project && store.project.start_clip_id === clip.unique_id)));
 export const offMapScenes = computed(() => scenes.value.filter(clip => !mapScenes.value.includes(clip)));
 export const story = computed(() => U.buildStory(store.project, scenes.value, store.points));
@@ -317,7 +324,7 @@ export async function openProject(id) {
         const data = await api.get(`/api/studio/${id}`);
         if (store.route.projectId !== id) return;
         applyStudioData(data);
-        store.leftTab = scenes.value.length ? 'scenes' : 'media';
+        store.leftTab = scenes.value.length ? 'scenes' : binClips.value.length ? 'clips' : 'media';
         if (initialUpload?.id === id) {
             const { files } = initialUpload;
             initialUpload = null;
@@ -360,7 +367,10 @@ const ROW_FIELDS = {
     nextClipId: value => ({ next_clip_id: value || null }),
     isEnding: value => ({ is_ending: value ? 1 : 0 }),
     endingTitle: value => ({ ending_title: value || null }),
+    favorite: value => ({ favorite: value ? 1 : 0 }),
+    tags: value => ({ tags: value || '' }),
     notes: value => ({ notes: value || '' }),
+    musicVolume: value => ({ music_volume: value }),
     muteAudio: value => ({ mute_audio: value ? 1 : 0 }),
     bgMusic: value => ({ bg_music: value || null }),
     builderVisible: value => ({ builder_visible: value ? 1 : 0 }),
@@ -590,11 +600,46 @@ export function openCutter(videoId, sceneId = null) {
     store.cutter = { videoId: video.id, sceneId };
 }
 
-export async function cutScene({ videoId, start, end, name, position }) {
-    const pos = position || nextFreePosition();
-    const result = await track(api.post('/api/clip', { projectId: store.project.id, sourceId: videoId, start, end, name, x: pos.x, y: pos.y }));
-    store.clips.push(result.clip);
-    return result.clip;
+export async function renderEdit(edit, name, bin = false, original = null) {
+    if (!(await flushAll())) throw new Error(store.saveError);
+    const { clip } = await track(api.post('/api/edit/render', {
+        projectId: store.project.id, edit, name, bin, id: original?.unique_id, ...nextFreePosition()
+    }));
+    if (original) {
+        const ratio = original.duration > 0 ? clip.duration / original.duration : 1;
+        for (const point of store.points[clip.unique_id] || []) {
+            point.time = Math.min(clip.duration, point.time * ratio);
+        }
+        Object.assign(original, clip);
+    } else {
+        store.clips.push(clip);
+        if (!bin) afterSceneCreated(clip);
+    }
+    return clip;
+}
+
+export async function reuseClip(source, position, interactive = false) {
+    if (!source || !(await flushAll())) return;
+    const bin = !Number(source.in_bin);
+    try {
+        const { clip } = await track(api.post('/api/edit/reuse', {
+            id: source.unique_id, projectId: store.project.id, bin, ...(position || nextFreePosition())
+        }));
+        store.clips.push(clip);
+        if (bin) {
+            store.leftTab = 'clips';
+            store.showLeft = true;
+            toast('Saved to Clips. The scene keeps its choices.');
+        } else {
+            afterSceneCreated(clip);
+            select(clip.unique_id);
+            if (interactive) await setMode(clip, 'choices');
+            store.fitRequest += 1;
+            store.mapFocus += 1;
+            toast(interactive ? 'Name each choice and pick its destination.' : 'Added an independent scene to the map.');
+        }
+        return clip;
+    } catch (err) { fail(err, 'Could not copy the clip'); }
 }
 
 export async function wholeVideoScene(video, name) {
@@ -614,13 +659,6 @@ export async function wholeVideoScene(video, name) {
 // The first scene of a movie becomes its start scene automatically.
 export function afterSceneCreated(clip) {
     if (store.project && !store.project.start_clip_id) setStart(clip, { quiet: true });
-}
-
-export async function retrimScene(clip, start, end) {
-    if (!(await flushAll())) throw new Error(store.saveError);
-    const result = await track(api.post('/api/scene/retrim', { projectId: store.project.id, id: clip.unique_id, start, end }));
-    Object.assign(clip, result.clip);
-    return clip;
 }
 
 export async function setStart(clip, { quiet = false } = {}) {
@@ -656,10 +694,10 @@ export async function deleteScene(clip) {
     const incoming = countIncoming(clip.unique_id);
     const ok = await confirmDialog({
         title: `Delete "${U.sceneName(clip)}"?`,
-        message: incoming
+        message: Number(clip.in_bin) ? 'Only the saved clip will be removed. Scenes made from it and the original footage stay in the movie.' : incoming
             ? `${incoming} choice${incoming === 1 ? '' : 's'} lead${incoming === 1 ? 's' : ''} here and will be removed too. The source video is kept.`
             : 'The scene is removed. The source video is kept, so you can cut it again.',
-        confirmLabel: 'Delete scene',
+        confirmLabel: Number(clip.in_bin) ? 'Delete clip' : 'Delete scene',
         danger: true
     });
     if (!ok) return;
@@ -668,7 +706,7 @@ export async function deleteScene(clip) {
         await track(api.post('/api/delete_clip', { projectId: store.project.id, unique_id: clip.unique_id }));
         if (store.selection.sceneId === clip.unique_id) select(null);
         await refreshProject();
-        toast('Scene deleted');
+        toast(Number(clip.in_bin) ? 'Clip deleted' : 'Scene deleted');
     } catch (err) {
         fail(err, 'Could not delete the scene');
     }
@@ -716,8 +754,10 @@ export async function uploadSubtitles(clip, file) {
         }));
         clip.subtitle_path = response.path;
         toast('Captions added');
+        return true;
     } catch (err) {
         fail(err, 'Subtitle upload failed');
+        return false;
     }
 }
 
@@ -835,7 +875,7 @@ export function removePoint(clip, point) {
     saveChoices(clip.unique_id);
 }
 
-export function addMoment(clip) {
+export function addMoment(clip, at = null) {
     const points = pointsOf(clip);
     const duration = Number(clip.duration) || 0;
     const end = endPointOf(clip);
@@ -846,7 +886,7 @@ export function addMoment(clip) {
     const before = end ? end.time : duration;
     const point = reactive({
         id: U.uid('point'),
-        time: Math.max(0, U.round(Math.min(before - 1, duration * 0.4), 0.1)),
+        time: at ?? Math.max(0, U.round(Math.min(before - 1, duration * 0.4), 0.1)),
         prompt: '',
         timeLimit: 8,
         shuffle: false,

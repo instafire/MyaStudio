@@ -2,9 +2,10 @@
 import {
     store, scenes, mapScenes, analysis, connectNext, selectedScene, modeOf, endPointOf, momentsOf, select, updateScene,
     saveChoices, setMode, setStart, addChoice, removeChoice, removePoint, addMoment, openPreview, openCutter,
-    duplicateScene, deleteScene, removeFromMap, captureThumbnail, uploadSubtitles, removeSubtitles,
-    sourceVideoOf, issuesFor, sceneLabel, flagNames, updateProject, uploadFiles, clipById, reachable, ensureOnMap
+    reuseClip, duplicateScene, deleteScene, removeFromMap, captureThumbnail, uploadSubtitles, removeSubtitles,
+    toast, sourceVideoOf, issuesFor, sceneLabel, flagNames, updateProject, uploadFiles, clipById, reachable, ensureOnMap
 } from '../store.js';
+import { readEdit } from '../edit-model.mjs';
 import { fmt, fmtPrecise, fmtDuration, sceneName, videoName, round, clamp } from '../util.js';
 
 const { ref, computed, watch, nextTick } = Vue;
@@ -208,6 +209,7 @@ const SceneInspector = {
         const targets = computed(() => scenes.value.filter(item => item.unique_id !== props.clip.unique_id));
         const onMap = computed(() => mapScenes.value.includes(props.clip));
         const isReachable = computed(() => reachable.value.has(props.clip.unique_id));
+        const shots = computed(() => readEdit(props.clip)?.parts.length || 1);
         const canRetrim = computed(() => !!props.clip.source_video_id && !/^FULL:/i.test(props.clip.name || ''));
 
         const commitName = event => {
@@ -231,6 +233,23 @@ const SceneInspector = {
             get: () => props.clip.notes || '',
             set: value => updateScene(props.clip, { notes: value })
         });
+        const musicEl = ref(null);
+        const gain = computed({
+            get: () => Math.round((props.clip.music_volume ?? 0.4) * 100),
+            set: value => updateScene(props.clip, { musicVolume: Number(value) / 100 })
+        });
+        function monitorMusic() {
+            const audio = musicEl.value, video = videoEl.value;
+            if (!audio || !video) return;
+            audio.volume = Math.min(1, Math.max(0, gain.value / 100 * video.volume));
+            audio.muted = video.muted && !Number(props.clip.mute_audio);
+            if (video.paused) audio.pause();
+            else {
+                if (Number.isFinite(audio.duration) && audio.duration) audio.currentTime = video.currentTime % audio.duration;
+                audio.play().catch(() => {});
+            }
+        }
+        watch(gain, monitorMusic);
         const music = computed({
             get: () => props.clip.bg_music || '',
             set: value => updateScene(props.clip, { bgMusic: value || null }, { immediate: true })
@@ -248,6 +267,31 @@ const SceneInspector = {
             const files = Array.from(event.target.files);
             event.target.value = '';
             if (files.length) uploadFiles(files, props.clip);
+        };
+        const decisionHere = async () => {
+            videoEl.value?.pause();
+            const clip = props.clip;
+            const time = Math.min(clip.duration, Math.round(currentTime.value * 100) / 100);
+            const existing = (store.points[clip.unique_id] || []).find(p => Math.abs(p.time - time) < 0.1);
+            if (existing) {
+                select(clip.unique_id, existing.choices[0].key);
+                return;
+            }
+            let point;
+            if (modeOf(clip) === 'none') {
+                await setMode(clip, 'choices');
+                point = endPointOf(clip);
+                point.time = time;
+            } else if (pickingNext.value || (modeOf(clip) === 'continue' && !clip.next_clip_id)) {
+                return toast('Pick a destination for Continue first.', 'info');
+            } else if (time > (endPointOf(clip)?.time ?? clip.duration) - 0.1) {
+                return toast('Move the playhead before the final decision or scene end.', 'info');
+            } else {
+                point = addMoment(clip, time);
+            }
+            if (!point) return;
+            saveChoices(clip.unique_id);
+            select(clip.unique_id, point.choices[0].key);
         };
         const newMoment = () => {
             if (addMoment(props.clip)) saveChoices(props.clip.unique_id);
@@ -271,9 +315,9 @@ const SceneInspector = {
         }, { immediate: true });
 
         return {
-            store, videoEl, currentTime, name, subtitleInput, musicInput, mode, endPoint, moments, source, isStart, issues, targets,
-            onMap, isReachable, canRetrim, pickingNext, commitName, onTime, setNext, endingTitle, notes, music, muted, onSubtitle, onMusic, newMoment,
-            grabFrame, retrim, fixMode, setStart, openPreview, duplicateScene, deleteScene, removeFromMap, removeSubtitles, select,
+            store, videoEl, currentTime, decisionHere, name, subtitleInput, musicInput, musicEl, gain, monitorMusic, mode, endPoint, moments, source, isStart, issues, targets,
+            onMap, isReachable, canRetrim, shots, pickingNext, commitName, onTime, setNext, endingTitle, notes, music, muted, onSubtitle, onMusic, newMoment,
+            grabFrame, retrim, fixMode, setStart, reuseClip, openPreview, duplicateScene, deleteScene, removeFromMap, removeSubtitles, select,
             fmt, fmtPrecise, fmtDuration, sceneName, videoName, sceneLabel
         };
     },
@@ -286,12 +330,21 @@ const SceneInspector = {
                 <span v-if="isStart" class="badge badge-start"><icon name="flag" />Start scene</span>
             </div>
             <div class="scene-preview">
-                <video ref="videoEl" :key="clip.filepath" :src="clip.filepath" :poster="clip.thumbnail || undefined" controls preload="metadata" playsinline @timeupdate="onTime" @seeked="onTime"></video>
+                <video ref="videoEl" :key="clip.filepath" :src="clip.filepath" :poster="clip.thumbnail || undefined" controls preload="metadata" playsinline :muted="muted" @timeupdate="onTime" @seeked="onTime(); monitorMusic()" @play="monitorMusic" @pause="monitorMusic" @volumechange="monitorMusic">
+                    <track v-if="clip.subtitle_path" :key="clip.subtitle_path" :src="clip.subtitle_path" kind="captions" label="Captions" default>
+                </video>
+                <audio v-if="music" ref="musicEl" :src="music" loop preload="metadata" @loadedmetadata="monitorMusic"></audio>
+            </div>
+            <div class="row scene-quick-tools">
+                <button type="button" class="btn btn-sm grow" @click="decisionHere" title="Add a decision at the video playhead"><icon name="branch" />Choice at {{ fmtPrecise(currentTime) }}</button>
+                <button type="button" class="btn btn-sm" @click="store.captionEditor=clip"><icon name="captions" />Captions</button>
             </div>
             <input class="name-input" v-model="name" aria-label="Scene name" maxlength="120" @input="commitName" @blur="commitName" @keydown.enter.prevent="$event.target.blur()">
             <div class="scene-meta">
                 <span class="mono">{{ fmtDuration(clip.duration) }}</span>
-                <span v-if="source">from {{ videoName(source) }} <span class="mono">({{ fmtPrecise(clip.start_time || 0) }}–{{ fmtPrecise(clip.end_time || clip.duration) }})</span></span>
+                <span v-if="shots > 1">{{ shots }} shots</span>
+                <span v-else-if="source">from {{ videoName(source) }} <span class="mono">({{ fmtPrecise(clip.start_time || 0) }}–{{ fmtPrecise(clip.end_time || clip.duration) }})</span></span>
+                <a v-if="clip.filepath" class="link-btn" :href="clip.filepath" :download="sceneName(clip) + '.' + clip.filepath.split('.').pop()" title="Download the rendered footage without choices or separate music"><icon name="download" />Download</a>
                 <button v-if="canRetrim" class="link-btn" type="button" @click="retrim"><icon name="scissors" /> Adjust cut</button>
             </div>
             <div class="scene-actions">
@@ -300,6 +353,7 @@ const SceneInspector = {
                 <button class="btn btn-sm" type="button" @click="grabFrame" title="Use the frame showing in the preview as this scene's thumbnail"><icon name="camera" />Use frame</button>
                 <menu-button label="Scene actions" btn-class="btn btn-sm" icon="more">
                     <button v-if="canRetrim" type="button" @click="retrim"><icon name="scissors" />Adjust the cut</button>
+                    <button v-if="canRetrim" type="button" @click="reuseClip(clip)"><icon name="folder" />Save to Clips</button>
                     <button type="button" @click="duplicateScene(clip)"><icon name="duplicate" />Duplicate scene</button>
                     <button v-if="onMap" type="button" @click="removeFromMap(clip)"><icon name="eyeOff" />Remove from map</button>
                     <hr>
@@ -376,6 +430,7 @@ const SceneInspector = {
                             <input ref="musicInput" type="file" accept="audio/*" hidden @change="onMusic">
                         </div>
                     </div>
+                    <label class="edit-range" v-if="music">Music level<input class="range" type="range" min="0" max="100" step="1" v-model.number="gain" aria-label="Music level"><span>{{ gain }}%</span></label>
                     <label class="check"><input type="checkbox" v-model="muted">Mute this scene's own sound</label>
                     <div class="field">
                         <label>Captions</label>
@@ -385,6 +440,7 @@ const SceneInspector = {
                             <button class="btn btn-sm btn-ghost" type="button" @click="removeSubtitles(clip)">Remove</button>
                         </div>
                         <button v-else class="btn btn-sm" type="button" @click="subtitleInput.click()"><icon name="captions" />Upload .srt or .vtt</button>
+                        <button class="link-btn" type="button" @click="store.captionEditor = clip">{{ clip.subtitle_path ? 'Edit caption timing and text' : 'Write captions here' }}</button>
                         <input ref="subtitleInput" type="file" accept=".srt,.vtt,text/vtt" hidden @change="onSubtitle">
                     </div>
                 </div>

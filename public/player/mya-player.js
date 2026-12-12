@@ -328,7 +328,7 @@
         function applyAudio(video, scene) {
             video.volume = prefs.volume;
             video.muted = prefs.muted || !!(scene && scene.muted);
-            music.volume = Math.min(1, prefs.volume * 0.4);
+            music.volume = Math.min(1, prefs.volume * (scene?.musicVolume ?? 0.4));
             music.muted = prefs.muted;
             muteBtn.innerHTML = prefs.muted || prefs.volume === 0 ? ICONS.mute : ICONS.volume;
             muteBtn.setAttribute('aria-label', prefs.muted ? 'Unmute' : 'Mute');

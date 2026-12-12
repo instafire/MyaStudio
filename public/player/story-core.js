@@ -141,6 +141,7 @@
             duration: Math.max(0, num(scene.duration, 0)),
             subtitles: str(scene.subtitles) || null,
             music: str(scene.music) || null,
+            musicVolume: Math.max(0, Math.min(1, num(scene.musicVolume ?? 0.4, 0.4))),
             muted: bool(scene.muted),
             next: str(scene.next) || null,
             ending,

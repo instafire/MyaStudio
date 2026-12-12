@@ -79,3 +79,48 @@ test('jumping to a later decision skips earlier moments and survives resuming on
     assert.equal(resumed.sceneEnded().ending.title, 'The Secret Garden');
     assert.equal(resumed.start('hallway', 99).time, 0);
 });
+
+test('shot splits keep settings, history handles redo, and sequence duration includes overlaps', async () => {
+    const { newEdit, shot, editDuration, splitShot, createHistory, frameTime } = await import('../public/studio/edit-model.mjs');
+    const edit = newEdit({ ...shot(1, 3, 9), speed: 2, look: 'cool' });
+    const original = JSON.stringify(edit);
+    const history = createHistory(original);
+    assert.equal(splitShot(edit, 0, 3.1), false);
+    assert.equal(splitShot(edit, 0, 6), true);
+    assert.equal(edit.parts[1].look, 'cool');
+    assert.equal(editDuration(edit), 3);
+    edit.dissolve = true;
+    assert.equal(editDuration(edit), 2.6);
+    history.record(JSON.stringify(edit));
+    assert.equal(history.move(-1), original);
+    assert.equal(history.move(1), JSON.stringify(edit));
+    history.move(-1);
+    history.record('replacement');
+    assert.equal(history.canRedo, false);
+    assert.equal(frameTime(0.5, 24, 1), 13 / 24);
+});
+
+test('captions round-trip settings and text and warn about overlap', async () => {
+    const { parseVtt, cueError, formatVtt } = await import('../public/studio/cues.mjs');
+    const raw = 'WEBVTT\n\n42\n00:00:00.050 --> 00:00:02.040 align:start\nLine 1\nLine 2\n';
+    const { headers, cues } = parseVtt(raw);
+    assert.equal(formatVtt(headers, cues), raw);
+    assert.equal(cueError(cues, 4), '');
+    assert.match(cueError(cues, 1), /start and end/);
+    assert.match(cueError([...cues, { start: 2, end: 3, text: 'Next' }], 4), /overlaps/);
+    assert.throws(() => parseVtt('WEBVTT\n\nnot a cue'));
+});
+
+test('saved clips stay outside the story and imported edit decisions are remapped', () => {
+    const assembly = require('../lib/assembly');
+    const sample = sampleMovie();
+    sample.clips.push({ unique_id: 'spare', name: 'Spare', in_bin: 1, filepath: '/clips/spare.mp4' });
+    assert.equal(buildStory(sample).scenes.length, 3);
+    const part = { videoId: 3, start: 0, end: 1.5 };
+    const raw = JSON.stringify({ parts: [part] });
+    assert.equal(JSON.parse(assembly.remap(raw, new Map([[3, 27]]))).parts[0].videoId, 27);
+    assert.equal(assembly.remap(raw, new Map()), null);
+    assert.throws(() => assembly.normalize({ parts: Array(17).fill(part) }));
+    assert.throws(() => assembly.normalize({ parts: [{ ...part, speed: 0 }] }));
+    assert.throws(() => assembly.normalize({ parts: [{ ...part, fit: 'unknown' }] }));
+});

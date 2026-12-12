@@ -202,6 +202,7 @@ export function buildStory(project, clips, pointsByScene) {
         duration: Number(clip.duration) || 0,
         subtitles: clip.subtitle_path || null,
         music: clip.bg_music || null,
+        musicVolume: clip.music_volume ?? 0.4,
         muted: !!Number(clip.mute_audio),
         next: clip.next_clip_id || null,
         ending: Number(clip.is_ending) ? { title: clip.ending_title || 'The End' } : null,

@@ -156,6 +156,9 @@ let db;
     const migrations = [
         `ALTER TABLE projects ADD COLUMN start_clip_id TEXT`,
         `ALTER TABLE edges ADD COLUMN thumbnail TEXT`,
+        `ALTER TABLE clips ADD COLUMN music_volume REAL DEFAULT 0.4`,
+        `ALTER TABLE clips ADD COLUMN in_bin INTEGER DEFAULT 0`,
+        `ALTER TABLE clips ADD COLUMN edit_recipe TEXT`,
         `ALTER TABLE clips ADD COLUMN favorite INTEGER DEFAULT 0`,
         `ALTER TABLE clips ADD COLUMN tags TEXT DEFAULT ''`,
         `ALTER TABLE clips ADD COLUMN notes TEXT DEFAULT ''`,
@@ -1321,7 +1324,7 @@ app.get('/api/projects', async (req, res) => {
                 `SELECT
                     (SELECT COUNT(*) FROM videos WHERE project_id = ?) AS video_count,
                     (SELECT COUNT(*) FROM clips WHERE project_id = ?) AS clip_count,
-                    (SELECT COUNT(*) FROM clips WHERE project_id = ? AND name NOT LIKE 'FULL:%') AS scene_count,
+                    (SELECT COUNT(*) FROM clips WHERE project_id = ? AND name NOT LIKE 'FULL:%' AND COALESCE(in_bin, 0) = 0) AS scene_count,
                     (SELECT COUNT(*) FROM published_movies WHERE project_id = ?) AS published_count,
                     (SELECT COUNT(*) FROM edges WHERE project_id = ?) AS edge_count,
                     (SELECT COUNT(*) FROM clips WHERE project_id = ? AND COALESCE(favorite, 0) = 1) AS favorite_count,
@@ -1511,6 +1514,7 @@ app.post('/api/project/duplicate', async (req, res) => {
                     {
                         unique_id: sourceClipIdMap.get(clip.unique_id),
                         project_id: newProjectId,
+                        edit_recipe: assembly.remap(clip.edit_recipe, sourceVideoIdMap),
                         source_video_id: clip.source_video_id ? (sourceVideoIdMap.get(clip.source_video_id) || null) : null,
                         timeout_to_id: clip.timeout_to_id ? (sourceClipIdMap.get(clip.timeout_to_id) || null) : null,
                         next_clip_id: clip.next_clip_id ? (sourceClipIdMap.get(clip.next_clip_id) || null) : null
@@ -1944,7 +1948,16 @@ app.post('/api/delete_video', async (req, res) => {
         const vid = await db.get('SELECT * FROM videos WHERE id = ? AND project_id = ?', [id, safeProjectId]); 
         if (!vid) return res.status(404).json({ error: 'Video not found' });
         if (vid) { 
+            const edits = await db.all('SELECT edit_recipe, in_bin FROM clips WHERE project_id = ? AND edit_recipe IS NOT NULL', [safeProjectId]);
+            for (const item of edits) {
+                let edit;
+                try { edit = assembly.normalize(JSON.parse(item.edit_recipe)); } catch (_) { continue; }
+                if ((item.in_bin || edit.parts.length > 1) && edit.parts.some(p => p.videoId === id)) {
+                    throw createHttpError('This video is used by a saved clip or sequence. Remove those edits first.', 409);
+                }
+            }
             const relatedClips = await db.all('SELECT * FROM clips WHERE source_video_id = ?', [id]);
+            if (relatedClips.some(clip => clip.in_bin)) throw createHttpError('Remove saved clips using this source first.', 409);
             const assetPaths = [
                 vid.filepath,
                 vid.thumbnail,
@@ -1974,6 +1987,129 @@ app.post('/api/delete_video', async (req, res) => {
 
 // Renders one scene from a source video: [start, end) with optional look,
 // speed and volume. Resolves with the output's real duration.
+// Clip workbench. Resolve every shot by project-owned video ID, never by a
+// filename from an edit or an imported project.
+const assembly = require('./lib/assembly');
+const audioPeaks = new Map();
+app.post('/api/video/inspect', async (req, res) => {
+    try {
+        const project = await getProjectOrThrow(req.body.projectId);
+        const { video, sourcePath } = await getVideoOrThrow(req.body.videoId);
+        if (video.project_id !== project.id) throw createHttpError('Video not found in this project', 404);
+        if (!audioPeaks.has(sourcePath)) {
+            if (audioPeaks.size >= 24) audioPeaks.delete(audioPeaks.keys().next().value);
+            const task = assembly.metadata(sourcePath).then(async info => ({
+                ...info, peaks: await assembly.peaks(sourcePath, info).catch(() => [])
+            }));
+            audioPeaks.set(sourcePath, task);
+            task.catch(() => audioPeaks.delete(sourcePath));
+        }
+        res.json(await audioPeaks.get(sourcePath));
+    } catch (err) { sendApiError(res, err, 'Could not inspect this video'); }
+});
+
+app.post('/api/edit/render', async (req, res) => {
+    let temp, thumbnail;
+    const abort = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) abort.abort(); });
+    try {
+        const body = req.body || {};
+        const project = await getProjectOrThrow(body.projectId);
+        const edit = assembly.normalize(body.edit);
+        const existing = body.id ? await getSceneOrThrow(project.id, body.id) : null;
+        if (existing && storyLib.isSourceClip(existing)) throw createHttpError('Create a clip from this source first.', 400);
+        const preview = body.preview === true;
+        const name = ensureName(body.name || existing?.name || 'New clip', 'Give the clip a name').slice(0, 120);
+        if (/^FULL:/i.test(name)) throw createHttpError('Choose a name without the reserved FULL prefix.', 400);
+        const sources = new Map();
+        for (const part of edit.parts) {
+            if (sources.has(part.videoId)) continue;
+            const { video, sourcePath } = await getVideoOrThrow(part.videoId);
+            if (video.project_id !== project.id) throw createHttpError('Source video not found in this project.', 404);
+            sources.set(video.id, { file: sourcePath, ...await assembly.metadata(sourcePath) });
+        }
+        const filename = 'cut_' + uuidv4() + '.mp4';
+        const directory = preview ? path.join(__dirname, '.tmp', 'previews') : path.join(__dirname, 'public', 'clips');
+        await fs.ensureDir(directory);
+        temp = path.join(directory, filename);
+        const rendered = await assembly.render(edit, sources, temp, preview, abort.signal);
+        if (preview) {
+            res.setHeader('Cache-Control', 'no-store');
+            await new Promise((resolve, reject) => res.sendFile(filename, { root: directory }, err => err ? reject(err) : resolve()));
+            return;
+        }
+        const duration = (await probeDuration(temp)) || rendered.duration;
+        thumbnail = await generateThumbnail(temp, filename);
+        if (abort.signal.aborted) return;
+        const first = edit.parts[0];
+        const id = existing?.unique_id || uuidv4();
+        const bin = existing ? existing.in_bin : Number(body.bin === true);
+        const fields = [name, '/clips/' + filename, thumbnail, first.videoId, duration, first.start, first.end, JSON.stringify(edit)];
+        // The source or current cut can change during a long render. Only
+        // commit if all inputs still belong to the same project.
+        for (const sourceId of sources.keys()) {
+            const current = await db.get('SELECT id FROM videos WHERE project_id = ? AND id = ?', [project.id, sourceId]);
+            if (!current) throw createHttpError('A source was removed during rendering.', 409);
+        }
+        if (existing) {
+            await db.exec('BEGIN IMMEDIATE TRANSACTION');
+            try {
+                const changed = await db.run(
+                    'UPDATE clips SET name=?, filepath=?, thumbnail=?, source_video_id=?, duration=?, start_time=?, end_time=?, edit_recipe=? WHERE project_id=? AND unique_id=? AND filepath=?',
+                    [...fields, project.id, id, existing.filepath]
+                );
+                if (!changed.changes) throw createHttpError('The clip changed during rendering. Reopen it and try again.', 409);
+                if (existing.duration > 0 && Math.abs(duration - existing.duration) > 0.001) {
+                    await db.run('UPDATE edges SET trigger_time = MIN(?, MAX(0, trigger_time * ?)) WHERE project_id = ? AND from_id = ?',
+                        [duration, duration / existing.duration, project.id, id]);
+                }
+                await db.exec('COMMIT');
+            } catch (err) {
+                await db.exec('ROLLBACK');
+                throw err;
+            }
+        } else {
+            await db.run(
+                'INSERT INTO clips (name, filepath, thumbnail, source_video_id, duration, start_time, end_time, edit_recipe, unique_id, project_id, x, y, builder_visible, in_bin) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                [...fields, id, project.id, toFiniteNumber(body.x, 80), toFiniteNumber(body.y, 120), bin ? 0 : 1, bin]
+            );
+        }
+        temp = thumbnail = null;
+        if (existing) await removeUnusedPublicAssets([existing.filepath, existing.thumbnail]);
+        const clip = await getSceneOrThrow(project.id, id);
+        res.json({ success: true, clip });
+    } catch (err) {
+        if (!res.headersSent && !abort.signal.aborted) sendApiError(res, err, 'Could not render the edit. Check each source and try again.');
+        if (err.stderr) console.error('Edit render:', sanitizeFfmpegDetail(err.stderr));
+    } finally {
+        if (temp) await fs.unlink(temp).catch(() => {});
+        if (thumbnail) await removePublicAssetIfUnused(thumbnail).catch(() => {});
+    }
+});
+
+// Share the immutable media file, but give each placement its own identity.
+// Interactivity, incoming links and endings always belong to the scene.
+app.post('/api/edit/reuse', async (req, res) => {
+    try {
+        const body = req.body || {};
+        const project = await getProjectOrThrow(body.projectId);
+        const clip = await getSceneOrThrow(project.id, body.id);
+        const bin = Number(body.bin === true);
+        if (storyLib.isSourceClip(clip) || Number(clip.in_bin) === bin) throw createHttpError('Select a clip or scene to copy.', 400);
+        const id = uuidv4();
+        const insert = buildInsertStatement('clips', {
+            unique_id: id, project_id: project.id, name: clip.name, filepath: clip.filepath,
+            thumbnail: clip.thumbnail, source_video_id: clip.source_video_id, duration: clip.duration,
+            start_time: clip.start_time, end_time: clip.end_time, edit_recipe: clip.edit_recipe,
+            subtitle_path: clip.subtitle_path, mute_audio: clip.mute_audio, bg_music: clip.bg_music, music_volume: clip.music_volume,
+            tags: clip.tags, notes: clip.notes, x: toFiniteNumber(body.x, 80), y: toFiniteNumber(body.y, 120),
+            builder_visible: bin ? 0 : 1, in_bin: bin
+        });
+        await db.run(insert.sql, insert.values);
+        res.json({ success: true, clip: await getSceneOrThrow(project.id, id) });
+    } catch (err) { sendApiError(res, err, 'Could not copy this clip.'); }
+});
+
 async function renderSceneFile(sourcePath, outputPath, { startTime, endTime, filter = 'none', speed = 1, volume = 1 }) {
     const safeFilter = normalizeFilter(filter);
     const safeSpeed = normalizeSpeed(speed);
@@ -2734,6 +2870,7 @@ app.post('/api/project/import', async (req, res) => {
                     {
                         unique_id: sourceClipIdMap.get(clip.unique_id),
                         project_id: newProjectId,
+                        edit_recipe: assembly.remap(clip.edit_recipe, sourceVideoIdMap),
                         source_video_id: clip.source_video_id ? (sourceVideoIdMap.get(clip.source_video_id) || null) : null,
                         timeout_to_id: clip.timeout_to_id ? (sourceClipIdMap.get(clip.timeout_to_id) || null) : null,
                         next_clip_id: clip.next_clip_id ? (sourceClipIdMap.get(clip.next_clip_id) || null) : null
@@ -3433,7 +3570,10 @@ app.post('/api/scene/update', async (req, res) => {
         }
         if (has('isEnding')) updates.is_ending = body.isEnding ? 1 : 0;
         if (has('endingTitle')) updates.ending_title = String(body.endingTitle || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+        if (has('favorite')) updates.favorite = body.favorite ? 1 : 0;
+        if (has('tags')) updates.tags = String(body.tags || '').slice(0, 240);
         if (has('notes')) updates.notes = String(body.notes || '').slice(0, 1000);
+        if (has('musicVolume')) updates.music_volume = Math.max(0, Math.min(1, toFiniteNumber(body.musicVolume, 0.4)));
         if (has('muteAudio')) updates.mute_audio = body.muteAudio ? 1 : 0;
         if (has('bgMusic')) {
             const music = body.bgMusic ? String(body.bgMusic).trim() : null;

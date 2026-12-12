@@ -2,6 +2,8 @@
 const stroke = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
 export const ICONS = {
+    undo: stroke('<path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/>'),
+    redo: stroke('<path d="m15 5 6 6-6 6M21 11H10a6 6 0 0 0-6 6v2"/>'),
     play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
     logo: '<svg viewBox="0 0 32 28" fill="currentColor" aria-hidden="true"><path d="M1 25V3a2 2 0 0 1 3.4-1.4L15 12.2 10 17.3 7 14.2V25z"/><path d="M8.5 25 20.7 3.2a2.2 2.2 0 0 1 3.9 0L31 15l-5 8-4-8-6 10z" fill="#6aaaff"/></svg>',

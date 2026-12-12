@@ -14,8 +14,9 @@ Upload your videos, cut them into scenes, connect the scenes with choices, previ
 
 - **Movie library.** Start by dropping footage onto the home screen, or search and sort existing projects in grid or list view.
 - **One editing screen.** Media and scenes on the left, a visual story map in the middle, settings for whatever you select on the right. No tab-hopping.
-- **Cut scenes fast.** A full-screen cutter with a filmstrip, draggable start/end handles, frame stepping, loop playback and keyboard shortcuts (`I` / `O`). After each cut the next one starts where the last ended, so you can slice a whole video in a row.
-- **Automatic shot detection.** "Find shot changes" marks every cut in your footage (handles snap to them) and can turn each shot into a scene in one click. Or use a whole video as one scene instantly, with no re-encode.
+- **Reusable clips.** Save a take to Clips, tag it, mark it as a favorite and make independent scenes from it. Each placement has its own choices.
+- **Sequence editing.** Split, trim and reorder shots from several videos. Use the waveform, frame stepping, markers and shot detection to find cuts. Change framing, color, sound or speed per shot. Preview the assembled edit with fades or dissolves.
+- **Timed captions.** Write captions against the playhead, edit cue times, download WebVTT or import an SRT or VTT file.
 - **Drag to connect.** Drag from a choice's dot to another scene. Every scene ends one of three ways: **Choices**, **Continue** to another scene, or an **Ending** with a name.
 - **Netflix-style choices.** Optional question, a countdown bar, a default pick when time runs out, shuffle, and pause-while-choosing. Moments during a scene can offer quick detours that come back ("Come back here afterwards") or a "Keep watching" option.
 - **Remember & unlock.** Choices can set a flag (`has_key`) and later choices can appear only if it's set, or not set (`!has_key`).
@@ -50,7 +51,7 @@ Choose **Play sample** to try *The Two Doors* without creating a project. Choose
 ## 🎬 Making a movie
 
 1. Drop footage on the home screen or choose **New movie** and add videos in the Media tab.
-2. The cutter opens on your first upload. Set a start and end, name the scene, **Add scene**. Repeat, or use **Find shot changes**.
+2. Use **Cut** to set a start and end. **Save clip** puts a reusable cut in Clips. **Add scene** sends it directly to the story map.
 3. On the story map, pick what happens when each scene ends: **Choices**, **Continue** or **Ending**. Drag from a choice's dot to the scene it leads to.
 4. Fine-tune in the right panel: choice text, when choices appear, countdown and default, music, captions.
 5. Check the decision list in **Movie overview**, test branches and use **Preview** to watch a full path.
@@ -59,6 +60,22 @@ Choose **Play sample** to try *The Two Doors* without creating a project. Choose
 The studio shows **Saving…** until the server acknowledges your edits. If you see **Retry save**, leave that tab open, restore the connection and retry. Preview and publishing wait for changes to save. Republishing the same title builds a replacement first so a failed build leaves the previous movie playable.
 
 ---
+
+## Editing footage
+
+![Clip editor showing a three-shot sequence, its source waveform and transition controls](docs/screenshots/sequence.png)
+
+**Cut** lets you scrub the source, drag the blue handles and enter timecodes down to milliseconds. Click a marker to return to it. **Find shot changes** marks possible cuts and lets you save shots of at least half a second as separate clips. If the browser cannot decode your footage, **Create editing preview** builds a temporary MP4. Final renders always use the original sources.
+
+**Sequence** combines up to 16 shots. To remove a pause, split at each end and delete the middle shot. Use **Append** to add footage from a different source, then trim the new shot. Drag thumbnails to reorder them or use the arrows. Dissolves overlap adjacent shots, shortening the result slightly.
+
+**Adjust** controls the frame for the entire sequence and the look of the selected shot. Choose Fit to preserve the picture or Fill to crop it, then pan, rotate or mirror. Shot speed and volume affect the saved clip. The playback speed control under the video affects monitoring only. Use **Preview edit** to check the rendered color, sound and transitions at a reduced resolution.
+
+**Clips** keeps footage outside the story until you place it. Drag a clip to the map or choose **Use as scene**. **Make interactive** creates a new scene with two blank choices. On a scene, **Choice at** places a decision at the current playhead. A saved clip and its placements can each be edited without changing the others. **Scene actions → Save to Clips** makes a reusable copy without its branching logic.
+
+**Captions** opens a timing editor. The Sound & captions section also provides music level, mute and subtitle import. A scene recut scales existing decisions in proportion to the new duration. Review captions and decision timing after changing the order or duration of shots.
+
+**Storage and export**. A saved edit stores its source references, settings and rendered footage in the project. Markers and the latest unfinished cut for a source or scene stay in this browser. A clip download contains the rendered footage. Publish the interactive movie to include branching, separate music tracks and captions. For backups, keep the SQLite file and media folders together.
 
 ## ⌨️ Keyboard shortcuts
 
@@ -76,7 +93,9 @@ The studio shows **Saving…** until the server acknowledges your edits. If you 
 | | `←` / `→` | Move 1 s (`Shift`: 5 s) |
 | | `,` / `.` | Move one frame |
 | | `L` | Loop the selection |
-| | `Enter` | Add the scene |
+| | `S` / `M` | Split at the playhead / mark a source time |
+| | `Ctrl` + `Z` / `Ctrl` + `Shift` + `Z` | Undo / redo a clip edit |
+| | `Enter` | Add a scene or save changes to an existing edit |
 | Player | `Space` / `K` | Play / pause |
 | | `1` – `9` | Pick a choice |
 | | `B` | Back to the previous choice |
@@ -137,7 +156,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise desktop and phone layouts, both sample endings, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
+The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, both sample endings, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
 The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 

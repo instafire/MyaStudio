@@ -1,7 +1,7 @@
 // Left panel: the movie's scenes and its uploaded media (videos and music).
 import {
     store, scenes, mapScenes, uploadFiles, openCutter, wholeVideoScene, deleteVideo, select,
-    scenesFromVideo, reachable, modeOf, issuesFor
+    scenesFromVideo, reachable, modeOf, issuesFor, binClips, reuseClip, updateScene, deleteScene
 } from '../store.js';
 import { fmtDuration, sceneName, videoName } from '../util.js';
 
@@ -11,6 +11,19 @@ export const Library = {
     name: 'Library',
     setup() {
         const query = ref('');
+        const binQuery = ref('');
+        const favorites = ref(false);
+        const openClip = ref(null);
+        const visibleClips = computed(() => {
+            const q = binQuery.value.trim().toLowerCase();
+            return binClips.value.slice().reverse().filter(clip =>
+                (!favorites.value || clip.favorite) && [clip.name, clip.tags, clip.notes].join(' ').toLowerCase().includes(q));
+        });
+        const editClip = clip => openCutter(clip.source_video_id, clip.unique_id);
+        const newCut = () => {
+            if (store.videos.length) openCutter(store.videos.at(-1).id);
+            else pick();
+        };
         const fileInput = ref(null);
         const over = ref(false);
 
@@ -50,7 +63,7 @@ export const Library = {
             store.mapFocus += 1;
         };
         return {
-            store, query, fileInput, over, filtered, onMap, status, warn, pick, onFiles, onDrop, onDragStart,
+            store, scenes, binClips, binQuery, visibleClips, favorites, openClip, newCut, editClip, reuseClip, updateScene, deleteScene, query, fileInput, over, filtered, onMap, status, warn, pick, onFiles, onDrop, onDragStart,
             focusScene, openCutter, wholeVideoScene, deleteVideo, scenesFromVideo, fmtDuration,
             sceneName, videoName, reachable
         };
@@ -60,10 +73,13 @@ export const Library = {
         <div class="drawer-close"><button class="btn btn-sm btn-ghost" type="button" @click="store.mobilePanel = null"><icon name="x" />Close</button></div>
         <div class="tabs" role="tablist">
             <button class="tab" role="tab" :class="{ 'is-active': store.leftTab === 'scenes' }" :aria-selected="store.leftTab === 'scenes'" @click="store.leftTab = 'scenes'">
-                <icon name="film" />Scenes <span class="count">{{ filtered.length }}</span>
+                Scenes <span class="count">{{ scenes.length }}</span>
+            </button>
+            <button class="tab" role="tab" :class="{ 'is-active': store.leftTab === 'clips' }" :aria-selected="store.leftTab === 'clips'" @click="store.leftTab = 'clips'">
+                Clips <span class="count">{{ binClips.length }}</span>
             </button>
             <button class="tab" role="tab" :class="{ 'is-active': store.leftTab === 'media' }" :aria-selected="store.leftTab === 'media'" @click="store.leftTab = 'media'">
-                <icon name="folder" />Media <span class="count">{{ store.videos.length }}</span>
+                Media <span class="count">{{ store.videos.length }}</span>
             </button>
         </div>
         <input ref="fileInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v,.flac" multiple hidden @change="onFiles">
@@ -87,6 +103,38 @@ export const Library = {
                     </small>
                 </div>
             </div>
+        </div>
+
+        <div v-else-if="store.leftTab === 'clips'" class="library-body clip-bin">
+            <div class="row">
+                <label class="search-box grow"><icon name="search" /><input class="input" type="search" v-model="binQuery" placeholder="Find clips or tags" aria-label="Find clips or tags"></label>
+                <button class="icon-btn" type="button" :aria-pressed="favorites" aria-label="Only favorite clips" :class="{ 'starred': favorites }" @click="favorites = !favorites"><icon name="star" /></button>
+            </div>
+            <button class="btn btn-block" type="button" @click="newCut"><icon name="scissors" />Cut a new clip</button>
+            <p class="hint" v-if="!binClips.length">Use <b>Save clip</b> in the cutter to collect takes here. Each clip can become several scenes with different choices.</p>
+            <p class="hint" v-else-if="!visibleClips.length">No matches. Try another tag or clear the star filter.</p>
+            <p class="hint" v-else>Drag a clip onto the map or use it as a new scene. Your original cut stays here.</p>
+            <article class="media-card bin-card" v-for="clip in visibleClips" :key="clip.unique_id" draggable="true" @dragstart="onDragStart($event, clip)">
+                <video v-if="openClip === clip.unique_id" :src="clip.filepath" playsinline autoplay controls></video>
+                <button v-else class="media-thumb" type="button" :aria-label="'Play ' + sceneName(clip)" @click="openClip = clip.unique_id">
+                    <img :src="clip.thumbnail" alt="" draggable="false">
+                    <span class="bin-play"><icon name="play" /></span><span class="duration">{{ fmtDuration(clip.duration) }}</span>
+                </button>
+                <div class="bin-info">
+                    <div class="row">
+                        <b class="grow truncate" :title="sceneName(clip)">{{ sceneName(clip) }}</b>
+                        <button class="icon-btn icon-btn-sm" type="button" aria-label="Favorite clip" :aria-pressed="!!clip.favorite" :class="{starred: clip.favorite}" @click="updateScene(clip, { favorite: !clip.favorite })"><icon name="star" /></button>
+                        <a class="icon-btn icon-btn-sm" :href="clip.filepath" aria-label="Download clip" title="Download clip" :download="sceneName(clip) + '.' + clip.filepath.split('.').pop()"><icon name="download" /></a>
+                    </div>
+                    <input class="input input-sm" aria-label="Clip tags" placeholder="Add tags, e.g. night, wide" maxlength="240" :value="clip.tags" @input="updateScene(clip, { tags: $event.target.value })">
+                    <div class="row">
+                        <button class="btn btn-accent btn-sm grow" type="button" @click="reuseClip(clip)"><icon name="plus" />Use as scene</button>
+                        <button class="btn btn-sm" type="button" :disabled="!clip.source_video_id" @click="editClip(clip)">Edit</button>
+                        <button class="icon-btn danger" type="button" aria-label="Delete clip" @click="deleteScene(clip)"><icon name="trash" /></button>
+                    </div>
+                    <button class="link-btn" type="button" @click="reuseClip(clip, null, true)"><icon name="branch" />Make interactive</button>
+                </div>
+            </article>
         </div>
 
         <div v-else class="library-body">

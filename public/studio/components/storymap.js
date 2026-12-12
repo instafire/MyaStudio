@@ -1,8 +1,8 @@
 // The story map: scenes as cards, choices as wires. Drag cards to arrange,
 // drag from a choice's dot to another scene to connect them.
 import {
-    store, mapScenes, offMapScenes, clipById, modeOf, endPointOf, select, updateScene, placeOnMap,
-    connectChoice, connectNext, addChoice, openPreview, openCutter, uploadFiles, tidyLayout,
+    store, mapScenes, binClips, offMapScenes, clipById, modeOf, endPointOf, select, updateScene, placeOnMap,
+    reuseClip, connectChoice, connectNext, addChoice, openPreview, openCutter, uploadFiles, tidyLayout,
     reachable, issuesFor, sceneLabel, NODE_W, ROW_H, nextFreePosition, setMode,
     nodeHeight
 } from '../store.js';
@@ -318,6 +318,10 @@ export const StoryMap = {
             const clip = clipById.value.get(id);
             if (!clip) return;
             const point = toWorld(event.clientX, event.clientY);
+            if (Number(clip.in_bin)) {
+                reuseClip(clip, { x: point.x - NODE_W / 2, y: point.y - 40 });
+                return;
+            }
             placeOnMap(clip, point.x - NODE_W / 2, point.y - 40);
             select(clip.unique_id);
         }
@@ -383,7 +387,7 @@ export const StoryMap = {
 
         return {
             el, store, view, nodes, rowsById, edges, draftPath, hoverEdge, transform, zoomLabel, link, pan, fileInput,
-            offMapScenes, nodeClass, isStart, summary, hasWarning, isDim, modeOf,
+            binClips, offMapScenes, nodeClass, isStart, summary, hasWarning, isDim, modeOf,
             onPointerDown, onPointerMove, onPointerUp, startNodeDrag, startLink, onDragOver, onDrop,
             zoomAt, fit, tidyLayout, addAllToMap, newScene, onFiles, select, openPreview, setMode,
             fmtDuration, sceneName, sceneLabel, addChoice
@@ -474,6 +478,13 @@ export const StoryMap = {
                 <h2>Put your scenes on the map</h2>
                 <p>Drag scenes from the list on the left, or place them all at once and arrange them later.</p>
                 <div class="row"><button class="btn btn-primary" type="button" @click="addAllToMap"><icon name="plus" />Place all {{ offMapScenes.length }} scenes</button></div>
+            </div>
+            <div class="map-empty-card" v-else-if="binClips.length">
+                <div class="big-icon"><icon name="film" /></div>
+                <h2>Choose an opening clip</h2>
+                <p>Use a clip as your first scene, then give your viewers a choice. You can reuse each clip on several paths.</p>
+                <div class="row"><button class="btn btn-primary" @click="store.leftTab='clips'; store.showLeft=true; store.mobilePanel='left'">Browse clips</button>
+                <button class="btn" @click="newScene">Keep cutting</button></div>
             </div>
             <div class="map-empty-card" v-else>
                 <div class="big-icon"><icon name="scissors" /></div>
