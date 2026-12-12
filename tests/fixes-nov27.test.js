@@ -398,11 +398,22 @@ test('feed date: a republished movie shows "Updated <relative>" instead of the s
         assert.ok(match, name + ' exists in the feed page');
         return match[0];
     };
-    const src = [grab('formatDate'), grab('formatRelativeDate'), grab('publishLabel')].join('\n');
-    const [formatRelativeDate, publishLabel] = vm.runInNewContext(
-        src + '\n[formatRelativeDate, publishLabel];', { Date });
+    const src = ['parseFeedDate', 'formatDate', 'formatRelativeDate', 'publishLabel'].map(grab).join('\n');
+    const now = Date.parse('2026-12-02T12:00:00Z');
+    class FixedDate extends Date {
+        static now() { return now; }
+    }
+    const [parseFeedDate, formatDate, formatRelativeDate, publishLabel] = vm.runInNewContext(
+        src + '\n[parseFeedDate, formatDate, formatRelativeDate, publishLabel];', { Date: FixedDate });
 
-    const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    const daysAgo = (n) => new Date(now - n * 24 * 60 * 60 * 1000).toISOString();
+    assert.equal(parseFeedDate('2026-12-02 12:00:00').getTime(), now);
+    assert.equal(parseFeedDate('2026-12-02T07:00:00-05:00').getTime(), now);
+    assert.equal(formatRelativeDate('2026-12-01 12:00:00'), 'yesterday');
+    assert.equal(publishLabel({
+        publishedAt: '2026-10-01 17:24:32',
+        updatedAt: '2026-11-27 12:00:00'
+    }), 'Updated 5 days ago');
     assert.equal(formatRelativeDate(daysAgo(0)), 'today');
     assert.equal(formatRelativeDate(daysAgo(1)), 'yesterday');
     assert.equal(formatRelativeDate(daysAgo(5)), '5 days ago');
@@ -421,9 +432,9 @@ test('feed date: a republished movie shows "Updated <relative>" instead of the s
     assert.match(
         publishLabel({ publishedAt: daysAgo(5), updatedAt: daysAgo(4) }),
         /^Published 5 days ago$/, 'a republish within a day does not flip the label');
-    assert.match(
+    assert.equal(
         publishLabel({ publishedAt: daysAgo(400), updatedAt: daysAgo(400) }),
-        /^Published Oct|^Published Nov|^Published Dec/, 'over a year old falls back to the absolute date');
+        'Published ' + formatDate(daysAgo(400)), 'over a year old falls back to the absolute date');
 
     // The slide markup uses the label, not the old hard-coded Published line.
     assert.ok(feed.includes('publishLabel(item)'), 'slides render publishLabel');

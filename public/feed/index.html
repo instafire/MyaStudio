@@ -497,15 +497,23 @@
             var rest = total % 60;
             return minutes + ':' + (rest < 10 ? '0' : '') + rest;
         }
+        function parseFeedDate(value) {
+            // SQLite CURRENT_TIMESTAMP is UTC, but bare dates with a space
+            // can be rejected or interpreted as local time by the browser.
+            if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)) {
+                value = value.replace(' ', 'T') + 'Z';
+            }
+            return new Date(value);
+        }
         function formatDate(value) {
             if (!value) return '';
-            var date = new Date(value);
+            var date = parseFeedDate(value);
             if (isNaN(date.getTime())) return String(value);
             return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
         }
         function formatRelativeDate(value) {
             if (!value) return '';
-            var date = new Date(value);
+            var date = parseFeedDate(value);
             if (isNaN(date.getTime())) return String(value);
             var diffMs = Date.now() - date.getTime();
             if (diffMs < 0) return formatDate(value);
@@ -531,8 +539,8 @@
             var published = item.publishedAt;
             var updated = item.updatedAt;
             if (updated && published) {
-                var p = new Date(published).getTime();
-                var u = new Date(updated).getTime();
+                var p = parseFeedDate(published).getTime();
+                var u = parseFeedDate(updated).getTime();
                 if (!isNaN(p) && !isNaN(u) && u - p > 24 * 60 * 60 * 1000) {
                     return 'Updated ' + formatRelativeDate(updated);
                 }
