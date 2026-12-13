@@ -542,7 +542,7 @@ const MovieOverview = {
         </div>
         <div v-if="stats.scenes" class="panel-section">
             <h3 class="section-title">Story check <span class="count" v-if="issues.length">{{ issues.length }}</span></h3>
-            <div v-if="!issues.length" class="callout callout-good"><icon name="check" /><span>No issues found. Try each path in Preview.</span></div>
+            <div v-if="!issues.length" class="callout callout-good"><icon name="check" /><span>No issues found. <button type="button" class="link-btn" @click="store.pathsOpen = true">Review paths</button></span></div>
             <div v-for="(issue, index) in issues" :key="index" class="issue" :class="'level-' + issue.level">
                 <icon :name="issue.level === 'error' ? 'error' : issue.level === 'warning' ? 'warning' : 'info'" />
                 <span>{{ issue.message }}</span>
@@ -551,7 +551,7 @@ const MovieOverview = {
         </div>
         <div class="panel-section" v-if="decisions.length">
             <h3 class="section-title">Decisions <span class="count">{{ decisions.length }}</span></h3>
-            <p class="hint">Test any decision with fresh flags, or select it to edit the choices.</p>
+            <p class="hint">Test here with fresh flags. <button class="link-btn" type="button" @click="store.pathsOpen = true">Test with earlier answers</button></p>
             <div class="decision-row" v-for="{ clip, point } in decisions" :key="clip.unique_id + ':' + point.id">
                 <button class="decision-info" type="button" @click="focus(clip, point)">
                     <span class="truncate">{{ point.prompt || sceneName(clip) }}</span>

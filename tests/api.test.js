@@ -404,3 +404,59 @@ test('mix moving and silent sources, reuse and recut independently, then duplica
     assert.equal(removed.status, 200);
     assert.ok(fs.existsSync(savedPath));
 });
+
+test('export a chosen path with looped music, muted dialogue and timed captions', { timeout: 90000 }, async t => {
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', { sample: 'doors' });
+    createdProjects.add(projectId);
+    const url = '/api/story/paths/' + projectId;
+    const { data: { routes } } = await api('GET', url);
+    assert.equal(routes.length, 2);
+    const old = routes[0].id;
+    const preview = await api('GET', '/preview/' + projectId + '?path=' + old + '&step=0');
+    assert.match(preview.data, /data-checkpoint="/);
+    assert.doesNotMatch((await api('GET', '/preview/' + projectId)).data, /data-checkpoint="/);
+
+    const score = path.join(tmpDir, 'path-score.wav');
+    execFileSync(ffmpegPath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=0.3', score]);
+    const form = new FormData();
+    form.append('projectId', String(projectId));
+    form.append('file', new Blob([fs.readFileSync(score)], { type: 'audio/wav' }), 'path-score.wav');
+    const audio = await api('POST', '/api/upload', form);
+    assert.match(audio.data.path, /^\/audio\/[a-f0-9-]+\.wav$/);
+    t.after(() => fs.rmSync(path.join(root, 'public', audio.data.path), { force: true }));
+    const steps = routes[0].steps;
+    for (const [i, step] of steps.entries()) {
+        const id = step.sceneId;
+        const save = await api('POST', '/api/scene/update', { id, projectId, bgMusic: audio.data.path, musicVolume: 0.6, muteAudio: true });
+        assert.equal(save.status, 200);
+        const track = new FormData();
+        track.append('projectId', String(projectId));
+        track.append('unique_id', id);
+        const cue = i === 0 ? '00:00:03.000 --> 00:00:07.000\nChoose' : '00:00:01.000 --> 00:00:02.000\nArrival';
+        track.append('file', new Blob(['WEBVTT\n\n' + cue + '\n']), 'track.vtt');
+        assert.equal((await api('POST', '/api/clip/subtitle', track)).status, 200);
+    }
+    const render = '/api/story/paths/render';
+    assert.equal((await api('POST', render, { projectId, pathId: old })).status, 409);
+    const { data: current } = await api('GET', url);
+    const body = { projectId, pathId: current.routes[0].id, aspect: '1:1' };
+    assert.equal((await api('POST', render, { ...body, aspect: 'bogus' })).status, 400);
+    const captions = await api('POST', render, { ...body, format: 'vtt' });
+    assert.match(captions.data, /00:00:03.000 --> 00:00:04.000\nChoose/);
+    assert.match(captions.data, /00:00:05.000 --> 00:00:06.000\nArrival/);
+    const res = await fetch(base + render, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    if (!res.ok) assert.fail(await res.text());
+    const file = path.join(tmpDir, 'path.mp4');
+    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    const meta = await require('../lib/assembly').metadata(file);
+    assert.equal(meta.width, meta.height);
+    assert.ok(Math.abs(meta.duration - 9) < 0.15);
+    const probe = require('ffprobe-static');
+    const info = JSON.parse(execFileSync(probe.path || probe, ['-v', 'error', '-show_streams', '-of', 'json', file]));
+    assert.deepEqual(info.streams.map(s => s.codec_name), ['h264', 'aac', 'mov_text']);
+    // Both original tracks were muted. Music must still be audible late in scene two.
+    const samples = execFileSync(ffmpegPath, ['-v', 'error', '-ss', '8', '-i', file, '-t', '0.2', '-vn', '-f', 's16le', '-']);
+    assert.ok(samples.some(byte => byte > 0));
+});

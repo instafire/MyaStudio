@@ -84,6 +84,7 @@
             onEvent: null
         }, options || {});
         const isPreview = opts.mode === 'preview';
+        let previewPath = null;
         const engine = Story.createEngine(rawStory);
         const story = engine.story;
         const analysis = Story.analyzeStory(story);
@@ -739,6 +740,14 @@
             if (!choices || !choices.length) return;
             if (choice && choice.point.id === point.id) return;
             closeChoices();
+            // Rehearse with the real menu and countdown. Local copies keep
+            // the authored timing and default intact when a creator takes over.
+            const planned = previewPath?.[engine.state.journey.length];
+            if (planned && choices.some(item => item.id === planned)) {
+                point = { ...point, timeLimit: 2 };
+                choices = choices.map(item => ({ ...item, isDefault: item.id === planned }));
+            } else previewPath = null;
+            choicesEl.classList.toggle('is-guided', !!previewPath);
             choicesEl.dataset.style = point.menuStyle;
             const automatic = point.timeLimit > 0 ? engine.defaultChoice(point, choices) : null;
             choiceList.innerHTML = '';
@@ -815,6 +824,7 @@
             const index = choice.choices.indexOf(item);
             if (choice.buttons[index]) choice.buttons[index].classList.add('is-chosen');
             choicesEl.classList.add('has-chosen');
+            if (previewPath && item.id !== previewPath[engine.state.journey.length]) previewPath = null;
             trackChoice(item);
             const command = engine.choose(choice.point.id, item.id);
             // A paused countdown should never strand a “Keep watching” path.
@@ -983,6 +993,11 @@
 
         function freshCommand() {
             storageRemove(progressKey);
+            previewPath = isPreview && Array.isArray(opts.previewPath) ? opts.previewPath : null;
+            if (isPreview && opts.checkpoint) {
+                const restored = engine.restore(JSON.parse(JSON.stringify(opts.checkpoint)));
+                if (restored) return restored;
+            }
             return engine.start(opts.startSceneId, isPreview ? opts.decisionIndex : -1);
         }
 
@@ -1001,6 +1016,7 @@
         function goBack() {
             const command = engine.goBack();
             if (command) {
+                previewPath = null;
                 closeLayer(endLayer);
                 run(command);
                 showToast('Back to your last choice');
@@ -1380,6 +1396,8 @@
         return mount(root, story, {
             mode: root.dataset.mode || 'published',
             startSceneId: root.dataset.startScene || null,
+            previewPath: root.dataset.previewPath ? JSON.parse(root.dataset.previewPath) : null,
+            checkpoint: root.dataset.checkpoint ? JSON.parse(root.dataset.checkpoint) : null,
             decisionIndex: Number(root.dataset.decision ?? -1),
             storageKey: root.dataset.storageKey || null,
             analytics: root.dataset.analytics === '1',

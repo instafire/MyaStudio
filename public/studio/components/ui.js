@@ -25,7 +25,7 @@ export const Modal = {
         const previous = document.activeElement;
         const onKey = event => {
             const panels = document.querySelectorAll('.modal');
-            if (!root.value || panels[panels.length - 1] !== root.value) return;
+            if (!root.value?.getClientRects().length || panels[panels.length - 1] !== root.value) return;
             if (event.key === 'Tab') {
                 const fields = Array.from(root.value.querySelectorAll('button, input, textarea, select, a[href], summary, [tabindex]'))
                     .filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);

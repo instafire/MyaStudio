@@ -393,6 +393,7 @@ html.mya-player-page body { height: 100dvh; }
 .mp-choice img { width: min(5vw, 72px); aspect-ratio: 1.5; border-radius: 6px; object-fit: cover; }
 .mp-choice-icon { display: flex; color: #ccdaeb; transition: transform 180ms; }
 .mp-choice-icon svg { width: 21px; height: 21px; }
+.mp-choices.is-guided .mp-choice.is-default { outline: 2px solid var(--mp-highlight); outline-offset: 2px; }
 .mp-choice.is-default .mp-choice-icon { color: var(--mp-highlight); }
 .mp-choice:hover, .mp-choice:focus-visible, .mp-choice.is-chosen {
     background: linear-gradient(105deg, color-mix(in srgb, var(--mp-accent) 26%, #061423ed), #0c1725ee);

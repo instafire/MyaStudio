@@ -1,8 +1,8 @@
 // Thin fetch wrapper plus the upload helper (single request for normal files,
 // small chunks for big ones so proxies with body limits never reject them).
 
-export async function request(url, { method = 'GET', body, raw = false } = {}) {
-    const init = { method, headers: {} };
+export async function request(url, { method = 'GET', body, raw = false, signal } = {}) {
+    const init = { method, headers: {}, signal };
     if (body instanceof FormData) {
         init.body = body;
     } else if (body !== undefined) {
@@ -13,6 +13,7 @@ export async function request(url, { method = 'GET', body, raw = false } = {}) {
     try {
         response = await fetch(url, init);
     } catch (err) {
+        if (signal?.aborted) throw err;
         throw new Error('Can\'t reach MyaStudio. Is the server still running?');
     }
     if (raw) return response;

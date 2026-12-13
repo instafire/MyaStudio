@@ -9,6 +9,7 @@ import { StoryMap } from './storymap.js';
 import { Inspector } from './inspector.js';
 import { CaptionEditor } from './captions.js';
 import { Cutter } from './cutter.js';
+import { PathExplorer } from './paths.js';
 import { PreviewModal } from './preview.js';
 import { PublishModal } from './publish.js';
 import { HelpModal } from './help.js';
@@ -17,7 +18,7 @@ const { ref, computed, watch, onMounted, onBeforeUnmount } = Vue;
 
 export const Editor = {
     name: 'Editor',
-    components: { Library, StoryMap, Inspector, Cutter, CaptionEditor, PreviewModal, PublishModal, HelpModal },
+    components: { Library, StoryMap, Inspector, Cutter, CaptionEditor, PathExplorer, PreviewModal, PublishModal, HelpModal },
     setup() {
         const title = ref('');
         const dragDepth = ref(0);
@@ -54,7 +55,7 @@ export const Editor = {
             store.mobilePanel = 'right';
         };
 
-        const overlay = computed(() => !!(store.captionEditor || store.cutter || store.preview || store.publishOpen || store.dialog || store.helpOpen));
+        const overlay = computed(() => !!(store.captionEditor || store.cutter || store.pathsOpen || store.preview || store.publishOpen || store.dialog || store.helpOpen));
         watch(overlay, active => {
             if (active) document.querySelectorAll('.scene-preview video, .bin-card video').forEach(video => video.pause());
         });
@@ -130,7 +131,7 @@ export const Editor = {
         const back = () => go('#/');
 
         return {
-            store, title, commitTitle, health, saveLabel, showOverview, openPreview, back, selectedScene,
+            store, title, commitTitle, health, saveLabel, showOverview, openPreview, back, selectedScene, select,
             overlay, toggleLibrary, retry, dragDepth, onDragEnter, onDragOver, onDragLeave, onDrop
         };
     },
@@ -160,6 +161,7 @@ export const Editor = {
             </button>
             <button class="icon-btn hide-sm" type="button" title="Help and shortcuts (?)" aria-label="Help" @click="store.helpOpen = true"><icon name="help" /></button>
             <span class="topbar-divider hide-sm"></span>
+            <button class="btn paths-btn" type="button" @click="store.pathsOpen = true" title="Explore story paths and export MP4" aria-label="Paths"><icon name="branch" /><span class="hide-sm">Paths</span></button>
             <button class="btn" type="button" @click="openPreview(null)" title="Preview from the start" aria-label="Preview"><icon name="play" /><span class="hide-sm">Preview</span></button>
             <button class="btn btn-primary" type="button" @click="store.publishOpen = true" aria-label="Publish"><icon name="rocket" /><span class="hide-sm">Publish</span></button>
         </header>
@@ -171,6 +173,7 @@ export const Editor = {
         </div>
         <cutter v-if="store.cutter" />
         <caption-editor v-if="store.captionEditor" />
+        <path-explorer v-if="store.pathsOpen" v-show="!store.preview" />
         <preview-modal v-if="store.preview" />
         <publish-modal v-if="store.publishOpen" />
         <help-modal v-if="store.helpOpen" />

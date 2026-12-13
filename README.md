@@ -21,7 +21,8 @@ Upload your videos, cut them into scenes, connect the scenes with choices, previ
 - **Netflix-style choices.** Optional question, a countdown bar, a default pick when time runs out, shuffle, and pause-while-choosing. Moments during a scene can offer quick detours that come back ("Come back here afterwards") or a "Keep watching" option.
 - **Remember & unlock.** Choices can set a flag (`has_key`) and later choices can appear only if it's set, or not set (`!has_key`).
 - **Live story check.** Dead ends, choices that go nowhere, unreachable scenes, endless loops and flags that are never set are flagged as you work, with a "Show me" link to each one.
-- **Test a decision.** Select a scene and use **Test choice** to jump directly to a decision with fresh flags. To test choices that depend on earlier answers, use **Preview** from the beginning.
+- **Test a decision.** Select a scene and use **Test choice** to jump directly to a decision with fresh flags. Use **Paths** to jump in with earlier answers, flags and detours in place.
+- **Export a path.** Render a route as an MP4 with music and optional captions. Add it to Media to make a trailer or cut new scenes.
 - **A player viewers enjoy.** Choices appear over the playing video, scenes switch without black gaps (the next possible scenes are preloaded), viewers can go back to their last choice, resume where they left off, and the end screen shows which ending they found and how many are left.
 - **Publish anywhere.** One click builds a folder with `index.html`, `story.json`, the player and only the footage viewers can reach. Copy the link, copy an embed `<iframe>`, or download a `.zip` for any static host or a USB stick. Viewer choice stats show up in the publish panel.
 - **Local & private.** Everything lives in SQLite and on your disk. No accounts, no cloud.
@@ -68,12 +69,27 @@ The shared player applies these settings in previews and new exports. Republish 
 2. Use **Cut** to set a start and end. **Save clip** puts a reusable cut in Clips. **Add scene** sends it directly to the story map.
 3. On the story map, pick what happens when each scene ends: **Choices**, **Continue** or **Ending**. Drag from a choice's dot to the scene it leads to.
 4. Fine-tune in the right panel: choice text, when choices appear, countdown and default, music, captions.
-5. Check the decision list in **Movie overview**, test branches and use **Preview** to watch a full path.
+5. Open **Paths** to rehearse each route and test individual decisions. Use **Preview** to try the movie as a viewer.
 6. **Publish** builds a local folder. The default link works on this computer while the studio runs. To share elsewhere, download and unzip the movie, then open `index.html` or put the folder on a static host.
 
 The studio shows **Saving…** until the server acknowledges your edits. If you see **Retry save**, leave that tab open, restore the connection and retry. Preview and publishing wait for changes to save. Republishing the same title builds a replacement first so a failed build leaves the previous movie playable.
 
 ---
+
+## Test paths and export a video
+
+Open **Paths** beside Preview. Select an ending to see the shots, times, decisions and flags for that route. Multiple paths can reach the same ending. With more than four paths, search by scene, answer, flag or ending.
+
+![Reviewing a route in Last Signal](docs/screenshots/paths.png)
+
+- **Play path** highlights and selects the planned answer after two seconds at each decision. Choose another answer or go back to take over. This rehearsal leaves the published countdown and default choices unchanged.
+- **Test** opens a single decision with the earlier answers already in place. Click a scene thumbnail to edit it on the map.
+- **Mark reviewed** saves progress in this browser for the current story. Changing the playable story resets the checklist. Uploading unused footage has no effect.
+- **Render MP4** makes a video without menus. **Cut at choice** switches at the prompt. **Wait until deadline** lets moving footage continue until the countdown or scene ends. Paused menus and returning detours cut at the prompt. For *Last Signal*, these settings give 20 and 35 seconds respectively.
+- Choose the original frame or a landscape, portrait, square or 4:5 frame. The video fits inside the chosen frame without cropping. The export mixes scene audio and music. When included, captions are selectable in compatible players and available separately as a timed VTT file.
+- **Download MP4** saves the result to your device. **Add to Media** imports a copy up to 800 MB into the current project. Use Cut to edit it again. **Publish** still creates the interactive movie.
+
+The explorer follows choices available at each prompt, including remembered flags, automatic links and detours. It reports repeated loops and choices or endings it could not reach. Large projects may show partial results. The limits are 128 paths, 512 choice sequences and 96 steps per path. MP4 export supports 32 video segments per route. The player itself has no route search limit.
 
 ## Editing footage
 

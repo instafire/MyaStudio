@@ -463,3 +463,72 @@ test('menu style and position survive saving and show up in the decision preview
     await button(player, 'Fly through the gate').hover();
     assert.equal(await menu.locator('video').count(), 0);
 });
+
+test('rehearse with history, review a path, render one cut and bring it back to Media', async t => {
+    const page = await studio(t);
+    await button(page, 'Edit a copy').click();
+    await button(page, 'Paths').click();
+    await button(page, 'Mark reviewed').click();
+    assert.equal(await page.locator('.path-option').count(), 4);
+    await button(page.locator('.path-steps'), 'Test path decision in Through the Gate').click();
+    const player = page.frameLocator('iframe');
+    await button(player, 'Give her my ship').waitFor();
+    await page.keyboard.press('b');
+    await player.getByRole('button', { name: /^Fly through the gate/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await button(page, 'Reviewed').waitFor();
+    await page.reload();
+    await button(page, 'Paths').click();
+    await button(page, 'Reviewed').waitFor();
+    await page.locator('.path-option').nth(3).click();
+    await page.getByLabel('Cut timing').selectOption({ label: 'Wait until deadline' });
+    assert.match(await page.locator('.path-title').innerText(), /0:35/);
+    await page.getByLabel('Cut timing').selectOption({ label: 'Cut at choice' });
+    assert.match(await page.locator('.path-title').innerText(), /0:20/);
+    await button(page, 'Render MP4').click();
+    await button(page, 'Cancel').click();
+    await button(page, 'Render MP4').click();
+    const link = page.getByRole('link', { name: 'Download MP4' });
+    await link.waitFor({ timeout: 70000 });
+    assert.match(await link.getAttribute('download'), /Beyond Time\.mp4/);
+    await page.waitForFunction(() => Math.abs(document.querySelector('.path-movie').duration - 20) < 0.15);
+    const count = await page.locator('.media-card').count();
+    await button(page, 'Add to Media').click();
+    await page.locator('.media-card').nth(count).waitFor({ timeout: 25000 });
+    await page.locator('.media-card').first().getByRole('button', { name: 'Cut', exact: true }).click();
+    await page.locator('.cutter').first().waitFor();
+});
+
+test('small screen path list scrolls within its panel and links back to the scene', async t => {
+    const page = await studio(t, 320, 680, true);
+    await button(page, 'Edit a copy').tap();
+    await button(page, 'Paths').tap();
+    await page.locator('.path-option').last().tap();
+    assert.match(await page.locator('.path-title').innerText(), /Beyond Time/);
+    for (const selector of ['.topbar', '.modal-paths', '.path-detail']) {
+        assert.ok(await page.locator(selector).evaluate(node => node.scrollWidth <= node.clientWidth));
+    }
+    await page.locator('.path-thumb').first().tap();
+    await page.locator('.modal-paths').waitFor({ state: 'detached' });
+    await button(page, 'Test choice').waitFor();
+});
+
+test('Play path follows non-default answers and hands control back after a different choice', async t => {
+    const page = await studio(t);
+    await button(page, 'Edit a copy').click();
+    await button(page, 'Paths').click();
+    await page.locator('.path-option').last().click();
+    await button(page, 'Play path').click();
+    const player = page.frameLocator('iframe');
+    const guided = player.locator('.mp-choices.is-guided.is-open .mp-choice.is-default');
+    await guided.waitFor();
+    assert.equal(await guided.getAttribute('aria-label'), 'Call Mara back');
+    await button(player, 'Wait for me').waitFor({ timeout: 15000 });
+    assert.equal(await guided.getAttribute('aria-label'), 'Wait for me');
+    await player.getByRole('heading', { name: 'Beyond Time' }).waitFor({ timeout: 17000 });
+    await page.keyboard.press('Escape');
+    await button(page, 'Play path').click();
+    await button(player, 'Fly through the gate').click();
+    await button(player, 'Give her my ship').waitFor();
+    assert.equal(await guided.count(), 0);
+});

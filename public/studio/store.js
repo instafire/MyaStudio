@@ -42,6 +42,7 @@ export const store = reactive({
     cutter: null,
     captionEditor: null,
     preview: null,
+    pathsOpen: false,
     publishOpen: false,
     helpOpen: false,
     leftTab: 'scenes',
@@ -67,7 +68,7 @@ window.addEventListener('hashchange', async () => {
         }
     }
     store.preview = store.cutter = store.mobilePanel = store.lastPublish = null;
-    store.publishOpen = store.helpOpen = false;
+    store.pathsOpen = store.publishOpen = store.helpOpen = false;
     if (store.dialog) closeDialog(store.dialog.kind === 'prompt' ? null : false);
     store.route = parseRoute();
 });

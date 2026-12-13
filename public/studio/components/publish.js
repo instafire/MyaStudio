@@ -102,7 +102,7 @@ export const PublishModal = {
                         <span class="hint">Viewers will skip unfinished choices if you publish now.</span>
                     </div>
                 </div>
-                <div v-else class="callout callout-good"><icon name="check" /><span>Story check passed. Preview your paths before sharing.</span></div>
+                <div v-else class="callout callout-good"><icon name="check" /><span>Story check passed. Publish for an interactive player or use Paths in the editor to save an MP4.</span></div>
 
                 <div v-if="error" class="callout callout-error"><icon name="error" /><span>{{ error }}</span></div>
 

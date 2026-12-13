@@ -12,6 +12,8 @@ const ffprobeStatic = require('ffprobe-static');
 const multer = require('multer');
 const { buildPlayerPageHtml, PLAYER_ASSET_FILES } = require('./lib/published-player');
 const storyLib = require('./lib/story');
+const paths = require('./lib/paths');
+const pathMovie = require('./lib/path-movie');
 const { sampleMovie } = require('./lib/sample');
 const storyCore = require('./public/player/story-core.js');
 const { writeZip, listFiles } = require('./lib/zip');
@@ -3803,22 +3805,71 @@ function toWebPath(value) {
     return `/${stripLeadingSlashes(raw)}`;
 }
 
-// Live preview: the exact player that gets published, playing the project's
-// current state straight from the studio's media library.
+// Keep route ids stable across the explorer, decision preview and export.
+async function projectStory(projectId) {
+    const project = await getProjectOrThrow(projectId);
+    const clips = await db.all('SELECT * FROM clips WHERE project_id = ? ORDER BY id', [project.id]);
+    const edges = await db.all('SELECT * FROM edges WHERE project_id = ? ORDER BY id', [project.id]);
+    return storyLib.buildStory({ project, clips, edges, mapAsset: toWebPath });
+}
+
+app.get('/api/story/paths/:projectId', async (req, res) => {
+    try {
+        ensureDbReady();
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(paths.explore(await projectStory(req.params.projectId)));
+    } catch (err) {
+        sendApiError(res, err, 'Could not explore this story.');
+    }
+});
+
+app.post('/api/story/paths/render', async (req, res) => {
+    const abort = new AbortController();
+    res.once('close', () => { if (!res.writableFinished) abort.abort(); });
+    let temp;
+    try {
+        ensureDbReady();
+        const body = req.body || {};
+        const story = await projectStory(body.projectId);
+        const route = paths.find(story, body.pathId);
+        const segments = paths.segments(route, body.linger === true);
+        res.setHeader('Cache-Control', 'no-store');
+        if (body.format === 'vtt') {
+            const text = await pathMovie.captions(story, segments);
+            if (!text) throw createHttpError('No captions fall inside this cut.', 400);
+            return res.type('text/vtt').send(text);
+        }
+        const root = path.join(__dirname, '.tmp', 'routes');
+        await fs.ensureDir(root);
+        temp = await fs.mkdtemp(path.join(root, 'render-'));
+        const output = await pathMovie.render(story, segments, body, temp, abort.signal);
+        await new Promise((resolve, reject) => res.sendFile(path.basename(output), { root: temp }, err => err ? reject(err) : resolve()));
+    } catch (err) {
+        if (abort.signal.aborted) return;
+        if (err.stderr) console.error('Path render:', sanitizeFfmpegDetail(err.stderr));
+        if (res.headersSent) res.destroy();
+        else sendApiError(res, err, 'Could not render this path. Check the scene files and try again.');
+    } finally {
+        if (temp) await fs.remove(temp).catch(err => console.error('Path cleanup:', err.message));
+    }
+});
+
+// Live preview uses the same player as a published movie.
 app.get('/preview/:projectId', async (req, res) => {
     try {
         ensureDbReady();
-        const project = await getProjectOrThrow(req.params.projectId);
-        const clips = await db.all('SELECT * FROM clips WHERE project_id = ?', [project.id]);
-        const edges = await db.all('SELECT * FROM edges WHERE project_id = ?', [project.id]);
-        const story = storyLib.buildStory({ project, clips, edges, mapAsset: toWebPath });
-        const requestedStart = String(req.query.scene || '').trim();
+        const story = await projectStory(req.params.projectId);
+        const checkpoint = req.query.path && req.query.step !== undefined
+            ? paths.checkpoint(story, req.query.path, Number(req.query.step)) : null;
+        const previewPath = req.query.path && !checkpoint ? paths.find(story, req.query.path).prefix : null;
+        const requestedStart = req.query.path ? '' : String(req.query.scene || '').trim();
         const html = buildPlayerPageHtml({
             story,
             assetBase: '/player/',
             mode: 'preview',
-            storageKey: `project_${project.id}`,
-            startSceneId: story.scenes.some(scene => scene.id === requestedStart) ? requestedStart : '',
+            storageKey: `project_${story.id}`,
+            checkpoint, previewPath,
+            startSceneId: checkpoint?.sceneId || (story.scenes.some(scene => scene.id === requestedStart) ? requestedStart : ''),
             decisionIndex: requestedStart ? Number(req.query.decision) : -1,
             manifest: false
         });
@@ -3826,7 +3877,7 @@ app.get('/preview/:projectId', async (req, res) => {
         res.type('html').send(html);
     } catch (err) {
         const status = (err && err.statusCode) || 500;
-        res.status(status).type('text').send(status === 404 ? 'Project not found' : 'Preview unavailable');
+        res.status(status).type('text').send(status < 500 ? err.message : 'Preview unavailable');
     }
 });
 
