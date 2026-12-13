@@ -134,7 +134,8 @@ test('retry a failed edit, preview from the decision, publish, resume a pending 
     await page.goto(url);
     await button(page, 'Play').click();
     await button(page, 'Take the red path').waitFor();
-    assert.equal(await page.locator('.mp-choices.is-open').getAttribute('data-style'), 'minimal');
+    assert.equal(await page.locator('.mp-choices.is-open').getAttribute('data-style'), 'video');
+    assert.equal(await page.locator('.mp-thumb img').count(), 2);
     assert.equal(await page.locator('.mp-scrim').isVisible(), false);
     await page.reload();
     await button(page, 'Resume').click();
@@ -368,6 +369,9 @@ test('recover from unsupported footage, restore a draft and start from a saved c
     await page.getByText(/Saved .*Library opening.* to Clips/).waitFor();
     await button(page, 'Done').click();
     await button(page, 'Browse clips').click();
+    const thumbnail = button(page, 'Play Library opening').locator('img');
+    await thumbnail.waitFor();
+    assert.ok(await thumbnail.evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
     await button(page, 'Use as scene').click();
     await page.locator('.node').getByText('Library opening', { exact: true }).waitFor();
     await page.getByText('Saved', { exact: true }).waitFor();
@@ -375,11 +379,13 @@ test('recover from unsupported footage, restore a draft and start from a saved c
     await page.locator('.node').getByText('Start', { exact: true }).waitFor();
 });
 
-test('text-only choices are centered and stay transparent through hover and keyboard focus', async t => {
+test('explicit text-only choices stay centered and transparent through hover and keyboard focus', async t => {
     const page = await studio(t);
-    await button(page, 'Play sample').click();
+    await button(page, 'Edit a copy').click();
+    await page.locator('.node-head').first().click();
+    await page.getByLabel('Menu style', { exact: true }).selectOption('minimal');
+    await button(page, 'Test choice').click();
     const player = page.frameLocator('iframe');
-    await player.locator('.mp-video.is-active').first().evaluate(video => { video.currentTime = 6.5; });
     await button(player, 'Pause countdown').click();
     const menu = player.locator('.mp-choices.is-open');
     const gate = button(player, 'Fly through the gate');
@@ -388,7 +394,7 @@ test('text-only choices are centered and stay transparent through hover and keyb
         assert.equal(await menu.getAttribute('data-style'), 'minimal');
         assert.equal(await menu.locator('img, video, svg, canvas, .mp-choice-key, .mp-preview-toggle').count(), 0);
         assert.equal(await player.locator('.mp-scrim').isVisible(), false);
-        assert.equal(await menu.locator('.mp-timer').isVisible(), false);
+        assert.equal(await menu.locator('[role=timer]').count(), 1);
         assert.ok(await menu.evaluate(node => [node, ...node.querySelectorAll('.mp-choice-list, button, .mp-prompt')].every(el => {
             const css = getComputedStyle(el);
             return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.backgroundImage === 'none' &&
@@ -404,16 +410,15 @@ test('text-only choices are centered and stay transparent through hover and keyb
     await page.keyboard.press('ArrowRight');
     await checkText();
     await page.keyboard.press('Enter');
-    await player.locator('.mp-video.is-active[src$="echo.mp4"]').waitFor();
+    await player.locator('.mp-scene-name').filter({ hasText: 'Radio Echo' }).waitFor({ state: 'attached' });
 });
 
-test('opt-in video thumbnails preview on hover, focus and tap without advancing the story', async t => {
+test('video thumbnails appear by default with transparent, centered captions and preview on hover, focus and tap', async t => {
     const page = await studio(t, 1366, 820, true);
     await button(page, 'Edit a copy').click();
     await page.locator('.node-head').first().click();
     const style = page.getByLabel('Menu style', { exact: true });
-    assert.equal(await style.inputValue(), 'minimal');
-    await style.selectOption('video');
+    assert.equal(await style.inputValue(), 'video');
     await button(page, 'Test choice').click();
     const id = page.url().split('/').pop();
     const { clips } = await (await page.request.get(base + '/api/studio/' + id)).json();
@@ -426,13 +431,28 @@ test('opt-in video thumbnails preview on hover, focus and tap without advancing 
     const sourceTime = await current.evaluate(video => video.currentTime);
     const preview = player.locator('.mp-thumb-video');
     assert.equal(await preview.count(), 0);
+    const menu = player.locator('.mp-choices.is-open');
+    assert.equal(await menu.getAttribute('data-style'), 'video');
+    assert.equal(await menu.locator('.mp-thumb img').count(), 2);
+    await Promise.all((await menu.locator('.mp-thumb img').all()).map(img => img.evaluate(node => node.decode())));
+    assert.equal(await player.locator('.mp-scrim').isVisible(), false);
+    const checkOverlay = async () => {
+        assert.ok(await menu.evaluate(node => [node, ...node.querySelectorAll('.mp-choice, .mp-choice-label, .mp-option, .mp-timer-button')].every(el => {
+            const css = getComputedStyle(el);
+            return css.backgroundImage === 'none' && css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+                css.backdropFilter === 'none' && css.boxShadow === 'none' && css.textAlign === 'center';
+        })));
+    };
+    await checkOverlay();
     const picture = await gate.locator('.mp-thumb').boundingBox();
     const caption = await gate.locator('.mp-choice-label').boundingBox();
     assert.ok(caption.y >= picture.y + picture.height - 1);
+    assert.ok(Math.abs(caption.x + caption.width / 2 - picture.x - picture.width / 2) < 1);
     await gate.hover();
     await gate.locator('.mp-thumb-video').waitFor();
     await player.locator('.mp-option.is-previewing').waitFor();
     await page.waitForTimeout(300);
+    await checkOverlay();
     assert.ok(await preview.evaluate(video => video.muted && video.playsInline && !video.paused && video.currentTime > 0));
     assert.equal(await preview.getAttribute('src'), src('Through the Gate'));
     await radio.hover();
@@ -466,11 +486,14 @@ test('Last Signal keeps the shot visible, pauses the timer and supports keyboard
     await button(player, 'Call Mara back').waitFor();
     await button(player, 'Pause countdown').click();
     const time = await player.locator('.mp-timer-text').textContent();
-    assert.equal(await menu.locator('img, video, svg, .mp-option').count(), 0);
+    assert.equal(await menu.locator('.mp-thumb img').count(), 2);
+    assert.equal(await player.locator('.mp-scrim').isVisible(), false);
     assert.ok((await menu.boundingBox()).y > 844 / 2 + 390 * 9 / 32);
     for (const option of await menu.locator('.mp-choice').all()) {
         const box = await option.boundingBox();
-        assert.ok(box.height >= 44 && Math.abs(box.x + box.width / 2 - 195) < 1);
+        const text = await option.locator('.mp-choice-label').boundingBox();
+        assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= 390);
+        assert.ok(Math.abs(box.x + box.width / 2 - text.x - text.width / 2) < 1);
     }
     await page.waitForTimeout(1150);
     assert.equal(await player.locator('.mp-timer-text').textContent(), time);
@@ -478,7 +501,7 @@ test('Last Signal keeps the shot visible, pauses the timer and supports keyboard
     await page.setViewportSize({ width: 844, height: 390 });
     await page.keyboard.press('2');
     await button(player, 'Wait for me').waitFor();
-    assert.equal(await menu.getAttribute('data-style'), 'minimal');
+    assert.equal(await menu.getAttribute('data-style'), 'video');
     assert.equal(await player.locator('.mya-player').evaluate(el => el.scrollTop), 0);
     await button(player, 'Wait for me').click();
     await player.getByRole('heading', { name: 'Beyond Time' }).waitFor({ timeout: 15000 });

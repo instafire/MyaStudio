@@ -18,8 +18,6 @@
 
     const ICONS = {
         end: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4q3-2 7 0t7 0v10q-3 2-7 0t-7 0"/></svg>',
-        arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>',
-        clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
         play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
         pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
         back10: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/><text x="12" y="15.6" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Inter, system-ui, sans-serif">10</text></svg>',
@@ -136,13 +134,12 @@
         const spinner = h('div', { class: 'mp-spinner', role: 'status', 'aria-label': 'Loading' });
 
         const promptEl = h('p', { class: 'mp-prompt' });
-        const timerFill = h('span', { class: 'mp-timer-fill' });
-        const timerEl = h('div', { class: 'mp-timer', hidden: true, role: 'timer' }, [timerFill]);
+        const timerEl = h('span', { class: 'mp-sr-only', hidden: true, role: 'timer' });
         const timerText = h('span', { class: 'mp-timer-text', hidden: true, text: '' });
-        const timerIcon = h('span', { class: 'mp-timer-icon', 'aria-hidden': 'true' });
+        const timerAction = h('span', { class: 'mp-timer-action', 'aria-hidden': 'true' });
         const timerButton = h('button', {
             type: 'button', class: 'mp-timer-button', hidden: true, on: { click: togglePlay }
-        }, [timerIcon, timerText]);
+        }, [timerText, timerAction]);
         const choiceList = h('div', { class: 'mp-choice-list', role: 'group', 'aria-label': 'Choices' });
         const choicesEl = h('div', { class: 'mp-choices', 'aria-hidden': 'true' }, [promptEl, choiceList, h('div', { class: 'mp-countdown' }, [timerEl, timerButton])]);
 
@@ -698,7 +695,7 @@
             poster.src = image;
         }
 
-        function choiceCard(item, index, automatic, numbered, style) {
+        function choiceCard(item, index, automatic, style) {
             const visited = !!engine.state.visitedChoices[item.id];
             const target = item.action === 'scene' ? engine.scene(item.to)
                 : item.action === 'next' ? engine.scene(story.playlist[engine.state.playlistIndex + 1])
@@ -712,24 +709,17 @@
                 'aria-description': isDefault ? 'Selected when time runs out' : null,
                 on: { click: () => pick(item, false) }
             });
-            if (style === 'minimal') {
-                button.appendChild(h('span', { class: 'mp-choice-label', text: label }));
+            const caption = h('span', { class: 'mp-choice-label', text: label });
+            if (style === 'minimal' || (!target?.src && !item.image && !target?.poster)) {
+                button.appendChild(caption);
                 return { card: button, button };
             }
-            const key = numbered && index < 9 ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null;
-            const caption = h('span', { class: 'mp-choice-label' }, [
-                h('span', { text: label }),
-                visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null
-            ]);
-            const icon = h('span', { class: 'mp-choice-icon', html: isDefault ? ICONS.clock : ICONS.arrow });
             const card = h('div', { class: 'mp-option' }, [button]);
             const frame = h('span', { class: 'mp-thumb', 'aria-hidden': 'true' }, [
-                h('span', { class: 'mp-thumb-fallback', html: item.action === 'end' ? ICONS.end : ICONS.play }),
-                key
+                h('span', { class: 'mp-thumb-fallback', html: item.action === 'end' ? ICONS.end : ICONS.play })
             ]);
             choiceArtwork(frame, item.image || target?.poster, target);
-            button.appendChild(frame);
-            button.appendChild(h('span', { class: 'mp-thumb-caption' }, [caption, icon]));
+            button.append(frame, caption);
             if (style === 'video' && target?.src) enableChoicePreview(card, button, frame, target, label);
             return { card, button };
         }
@@ -754,7 +744,7 @@
             const columns = choices.length === 4 ? 2 : Math.min(3, choices.length);
             choiceList.style.setProperty('--mp-count', String(columns));
             const buttons = choices.map((item, index) => {
-                const { card, button } = choiceCard(item, index, automatic, choices.length > 1, point.menuStyle);
+                const { card, button } = choiceCard(item, index, automatic, point.menuStyle);
                 choiceList.appendChild(card);
                 return button;
             });
@@ -767,7 +757,6 @@
             window.clearTimeout(controlsTimer);
             updateTimerButton();
             timerText.textContent = limit > 0 ? Math.ceil(limit) + 's left' : '';
-            timerFill.style.transform = 'scaleX(1)';
             choice = { point, choices, buttons, limit, elapsed: 0, last: performance.now(), chosen: false, holding: false };
             if (point.pause && activeVideo && !activeVideo.paused) {
                 activeVideo.pause();
@@ -794,11 +783,7 @@
             const label = pausedByUser ? 'Resume countdown' : 'Pause countdown';
             timerButton.setAttribute('aria-label', label);
             timerButton.title = label;
-            if (choicesEl.dataset.style === 'minimal') {
-                timerIcon.textContent = pausedByUser ? 'Resume' : 'Pause';
-            } else {
-                timerIcon.innerHTML = pausedByUser ? ICONS.play : ICONS.pause;
-            }
+            timerAction.textContent = pausedByUser ? 'Resume' : 'Pause';
         }
 
         function updateTimer() {
@@ -809,7 +794,6 @@
             if (document.hidden || tapLayer.classList.contains('is-open')) return;
             if (!pausedByUser) choice.elapsed += delta;
             const left = Math.max(0, choice.limit - choice.elapsed);
-            timerFill.style.transform = 'scaleX(' + (left / choice.limit).toFixed(4) + ')';
             if (choice.seconds !== Math.ceil(left)) {
                 timerEl.setAttribute('aria-label', Math.ceil(left) + ' seconds left to choose');
                 choice.seconds = Math.ceil(left);

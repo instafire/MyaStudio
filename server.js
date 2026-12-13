@@ -174,7 +174,7 @@ let db;
         `ALTER TABLE clips ADD COLUMN is_ending INTEGER DEFAULT 0`,
         `ALTER TABLE clips ADD COLUMN ending_title TEXT`,
         `ALTER TABLE edges ADD COLUMN pause_on_show INTEGER DEFAULT 0`,
-        `ALTER TABLE edges ADD COLUMN menu_style TEXT DEFAULT 'minimal'`,
+        `ALTER TABLE edges ADD COLUMN menu_style TEXT DEFAULT 'video'`,
         `ALTER TABLE edges ADD COLUMN menu_position TEXT DEFAULT 'auto'`,
         `ALTER TABLE edges ADD COLUMN prompt TEXT`,
         `ALTER TABLE projects ADD COLUMN updated_at DATETIME`

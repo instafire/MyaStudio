@@ -49,20 +49,20 @@ On Windows you can also run `.\start-mya-studio.ps1 -Detach`.
 
 Choose **Play sample** for *Last Signal*. Seven years after your sister vanishes, you pick up a signal from her ship. Two decisions on each route lead to four endings. The seven animated clips include an original stereo score and on-screen narration. **Edit a copy** adds independent sources and a connected story map to your library. The shorter *The Two Doors* sample is also available from the movie picker.
 
-![Centered choices on a transparent background in Last Signal](docs/screenshots/decision.png)
+![Clip previews with centered labels on a transparent background in Last Signal](docs/screenshots/decision.png)
 
 ### Design a decision
 
 In a scene's **Choices** panel or a moment during the scene, set **Menu style** and **Position** under the question. Use **Test choice** to jump to the decision.
 
-- **Text only** is the default. The question and answers are centered directly over the footage. The menu has no background, blur, icons or thumbnails. Hover or use the arrow keys to underline an option. The accent color marks the automatic answer when a countdown is set.
-- Choose **Video thumbnails** to show a preview of each destination. Each card shows the destination clip with your choice text underneath. Keep this description short. Hover or use the arrow keys to preview a clip silently. Move away to stop it, or select the card to start that branch from the beginning.
+- **Video thumbnails** is the default. A small preview of each destination appears above its centered label. Hover or use the arrow keys to preview the clip silently. Move away to stop it. Select the picture or its label to start the branch from the beginning.
+- The menu stays transparent around each picture. The accent color marks the automatic choice on timed decisions.
 - On touchscreens or with reduced motion enabled, use the small play button to preview. Tap the rest of the card to choose. The countdown continues during previews unless you pause it.
-- Choose **Still thumbnails** for a fixed poster. Choices that end the story or continue the current scene have no separate clip to preview.
+- Choose **Still thumbnails** for a fixed poster or **Text only** to hide the previews. Choices that end the story or continue the current scene have no separate clip to preview.
 - **Auto** puts the menu at the bottom and moves it to the top when captions are enabled on a subtitled scene. Use **Top** or **Bottom** to keep a particular area clear.
 - Click the countdown to pause or resume. Number keys select an answer. Press Enter to choose the focused answer.
 
-Previews and new exports use **Text only** for decisions saved with the old default style. To keep hover previews, select **Video thumbnails** on those decisions. Republish an existing movie to include the updated player in its ZIP.
+Older movies using the original glass style show video thumbnails automatically. If a decision is saved as **Text only**, switch its menu style to **Video thumbnails** to show the clips. Republish to update previously exported ZIPs.
 
 ## 🎬 Making a movie
 
@@ -187,7 +187,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, transparent text choices, optional hover and touch previews, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
+The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, transparent menus, hover and touch previews, text-only choices, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
 The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 

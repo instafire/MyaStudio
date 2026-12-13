@@ -111,9 +111,9 @@ const ChoicePointEditor = {
             <label class="field">
                 <span class="label">Menu style</span>
                 <select class="select select-sm" aria-label="Menu style" v-model="point.menuStyle" @change="save">
-                    <option value="minimal">Text only</option>
                     <option value="video">Video thumbnails</option>
                     <option value="posters">Still thumbnails</option>
+                    <option value="minimal">Text only</option>
                 </select>
             </label>
             <label class="field">
@@ -126,7 +126,7 @@ const ChoicePointEditor = {
             </label>
         </div>
         <p v-if="point.menuStyle === 'minimal'" class="hint">Centered text appears directly over the video with a transparent background.</p>
-        <p v-if="point.menuStyle === 'video'" class="hint">Your text appears below each clip. Hover to preview it muted, or tap its play icon on a phone.</p>
+        <p v-if="point.menuStyle === 'video'" class="hint">Hover to preview each clip silently, or tap its play button on a phone. Labels are centered below the thumbnails.</p>
         <p v-if="point.menuStyle === 'posters'" class="hint">Your text appears below a still from each destination.</p>
         <p v-if="clip.subtitle_path && point.menuPosition === 'auto'" class="hint">Auto places the menu above the scene when captions are on.</p>
         <div v-for="(choice, index) in point.choices" :key="choice.key" class="choice-card" :class="{ 'is-focused': isFocused(choice), 'is-incomplete': choice.action === 'scene' && !choice.to }" :data-choice="choice.key">

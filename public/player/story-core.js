@@ -152,9 +152,8 @@
 
     function normalizeMenu(menuStyle, menuPosition) {
         return {
-            // Legacy 'glass' was the automatic style for every saved decision.
-            // The explicit video option is now opt-in, including on older movies.
-            menuStyle: ['video', 'posters'].includes(menuStyle) ? menuStyle : 'minimal',
+            // Older projects used 'glass' for hoverable thumbnails.
+            menuStyle: ['minimal', 'posters'].includes(menuStyle) ? menuStyle : 'video',
             menuPosition: ['top', 'bottom'].includes(menuPosition) ? menuPosition : 'auto'
         };
     }

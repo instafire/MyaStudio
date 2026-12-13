@@ -801,7 +801,7 @@ export function ensureEndPoint(clip) {
         timeLimit: 0,
         shuffle: false,
         pause: false,
-        menuStyle: 'minimal',
+        menuStyle: 'video',
         menuPosition: 'auto',
         choices: []
     });
@@ -894,7 +894,7 @@ export function addMoment(clip, at = null) {
         timeLimit: 8,
         shuffle: false,
         pause: false,
-        menuStyle: 'minimal',
+        menuStyle: 'video',
         menuPosition: 'auto',
         // A moment during a scene is usually an optional detour: one choice
         // that comes back here afterwards, and "Keep watching" to carry on.

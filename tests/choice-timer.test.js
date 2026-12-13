@@ -34,15 +34,15 @@ test('countdown choices carry their time limit and auto-pick the default choice'
     assert.deepEqual(engine.choose(due.point.id, engine.defaultChoice(due.point, due.choices).id), { type: 'play', sceneId: 'branch-a', time: 0 });
 });
 
-test('the player shows a countdown bar and picks the default when time runs out', () => {
-    assert.match(playerSource, /class: 'mp-timer'/);
+test('the player exposes an accessible countdown and picks the default when time runs out', () => {
+    assert.match(playerSource, /role: 'timer'/);
     assert.match(playerSource, /if \(left <= 0\) pick\(engine\.defaultChoice\(choice\.point, choice\.choices\), true\)/);
     // The countdown pauses while the viewer pauses the movie.
     assert.match(playerSource, /if \(!pausedByUser\) choice\.elapsed \+= delta/);
-    assert.match(playerCss, /\.mp-timer-fill/);
+    assert.match(playerSource, /seconds left to choose/);
 });
 
-test('the countdown shows the seconds left as visible text, not just a bar', () => {
+test('the countdown shows the seconds left as visible text', () => {
     assert.match(playerSource, /class: 'mp-timer-text'/);
     assert.match(playerSource, /timerText\.textContent = Math\.ceil\(left\) \+ 's left'/);
     assert.match(playerCss, /\.mp-timer-text/);
