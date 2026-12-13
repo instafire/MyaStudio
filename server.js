@@ -176,6 +176,11 @@ let db;
         `ALTER TABLE edges ADD COLUMN pause_on_show INTEGER DEFAULT 0`,
         `ALTER TABLE edges ADD COLUMN menu_style TEXT DEFAULT 'video'`,
         `ALTER TABLE edges ADD COLUMN menu_position TEXT DEFAULT 'auto'`,
+        `ALTER TABLE edges ADD COLUMN hotspot_x REAL`,
+        `ALTER TABLE edges ADD COLUMN hotspot_y REAL`,
+        `ALTER TABLE edges ADD COLUMN preview_start REAL DEFAULT 0`,
+        `ALTER TABLE edges ADD COLUMN preview_end REAL`,
+        `ALTER TABLE edges ADD COLUMN entry_time REAL DEFAULT 0`,
         `ALTER TABLE edges ADD COLUMN prompt TEXT`,
         `ALTER TABLE projects ADD COLUMN updated_at DATETIME`
     ];
@@ -327,11 +332,11 @@ function buildDuplicateClipTitle(title, existingTitles = []) {
 }
 
 const { execFile } = require('child_process');
-const generateThumbnail = (inputPath, filename, timestamp = '20%') => {
+const generateThumbnail = (inputPath, filename, timestamp = '20%', size = '640x360') => {
     return new Promise((resolve) => {
         const thumbFilename = filename.replace(path.extname(filename), '') + `_${Date.now()}.jpg`;
         const outputFolder = path.join(__dirname, 'public/thumbnails');
-        ffmpeg(inputPath).screenshots({ timestamps: [timestamp], filename: thumbFilename, folder: outputFolder, size: '640x360' })
+        ffmpeg(inputPath).screenshots({ timestamps: [timestamp], filename: thumbFilename, folder: outputFolder, size })
             .on('end', () => resolve(`/thumbnails/${thumbFilename}`)).on('error', () => resolve(null));
     });
 };
@@ -1578,7 +1583,9 @@ app.post('/api/project/delete', async (req, res) => {
 
         const projectVideos = await db.all('SELECT * FROM videos WHERE project_id = ?', [id]);
         const projectClips = await db.all('SELECT * FROM clips WHERE project_id = ?', [id]);
+        const choiceCovers = await db.all('SELECT thumbnail FROM edges WHERE project_id = ? AND thumbnail IS NOT NULL', [id]);
         const assetPaths = [
+            ...choiceCovers.map(row => row.thumbnail).filter(file => file.startsWith('/thumbnails/choice_')),
             ...projectVideos.flatMap(video => [video.filepath, video.thumbnail]),
             ...projectClips.flatMap(clip => [clip.filepath, clip.thumbnail, clip.bg_music, clip.subtitle_path])
         ];
@@ -2066,6 +2073,9 @@ app.post('/api/edit/render', async (req, res) => {
                 if (existing.duration > 0 && Math.abs(duration - existing.duration) > 0.001) {
                     await db.run('UPDATE edges SET trigger_time = MIN(?, MAX(0, trigger_time * ?)) WHERE project_id = ? AND from_id = ?',
                         [duration, duration / existing.duration, project.id, id]);
+                    const scale = duration / existing.duration;
+                    await db.run(`UPDATE edges SET entry_time = entry_time * ?, preview_start = preview_start * ?, preview_end = preview_end * ?
+                        WHERE project_id = ? AND to_id = ?`, [scale, scale, scale, project.id, id]);
                 }
                 await db.exec('COMMIT');
             } catch (err) {
@@ -2518,6 +2528,16 @@ app.post('/api/clip/thumbnail', async (req, res) => {
         if(!clip) return res.status(404).json({error: "Clip not found"});
         const fullPath = security.resolvePublicPath(path.join(__dirname, 'public'), clip.filepath);
         if (!(await fs.pathExists(fullPath))) return res.status(404).json({ error: 'Clip file is missing' });
+        // A choice may use a different still from other links to the same scene.
+        if (req.body.forChoice === true) {
+            const lastFrame = Math.max(0, toFiniteNumber(clip.duration, 0) - 0.08);
+            const at = Math.max(0, Math.min(lastFrame, toFiniteNumber(time, 0)));
+            const thumbnail = await generateThumbnail(fullPath, 'choice_' + uuidv4() + '.mp4', at, '?x360');
+            if (!thumbnail || !(await fs.pathExists(path.join(__dirname, 'public', thumbnail)))) {
+                throw createHttpError('Could not capture this frame. Try a different time.', 422);
+            }
+            return res.json({ success: true, thumbnail });
+        }
         const filename = path.basename(clip.filepath);
         const newThumb = await generateThumbnail(fullPath, filename, time);
         await db.run('UPDATE clips SET thumbnail = ? WHERE unique_id = ? AND project_id = ?', [newThumb, clipId, safeProjectId]);
@@ -3617,8 +3637,8 @@ app.post('/api/scene/choices', async (req, res) => {
         const body = req.body || {};
         const project = await getProjectOrThrow(body.projectId);
         const clip = await getSceneOrThrow(project.id, body.sceneId);
-        const projectClips = await db.all('SELECT unique_id FROM clips WHERE project_id = ?', [project.id]);
-        const clipIds = new Set(projectClips.map(row => row.unique_id));
+        const projectClips = await db.all('SELECT unique_id, duration FROM clips WHERE project_id = ?', [project.id]);
+        const durations = new Map(projectClips.map(row => [row.unique_id, row.duration]));
         if (!Array.isArray(body.points)) throw createHttpError('Choice points are required', 400);
         if (body.points.length > 12) throw createHttpError('A scene can have up to 12 choice moments.', 400);
         const rawPoints = body.points;
@@ -3636,12 +3656,13 @@ app.post('/api/scene/choices', async (req, res) => {
             const choices = safe.choices.map(choice => {
                 const item = choice || {};
                 const action = ['scene', 'end', 'next', 'dismiss'].includes(String(item.action || 'scene')) ? String(item.action || 'scene') : 'scene';
-                const target = action === 'scene' && clipIds.has(String(item.to || '')) ? String(item.to) : null;
+                const target = action === 'scene' && durations.has(String(item.to || '')) ? String(item.to) : null;
                 const isDefault = !!item.isDefault && !defaultTaken;
                 if (isDefault) defaultTaken = true;
                 const color = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(item.color || '')) ? String(item.color) : '#ffffff';
                 return {
                     label: String(item.label || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+                    ...storyCore.choiceSettings(item, durations.get(target)),
                     actionType: action === 'scene' ? 'target' : action,
                     to: target,
                     returnHere: action === 'scene' && !!item.returnHere && !!target ? 1 : 0,
@@ -3664,17 +3685,21 @@ app.post('/api/scene/choices', async (req, res) => {
             };
         });
 
+        const previousCovers = await db.all(
+            'SELECT thumbnail FROM edges WHERE project_id = ? AND from_id = ? AND thumbnail IS NOT NULL', [project.id, clip.unique_id]
+        );
         await db.exec('BEGIN IMMEDIATE TRANSACTION');
         try {
             await db.run('DELETE FROM edges WHERE project_id = ? AND from_id = ?', [project.id, clip.unique_id]);
             for (const point of points) {
                 for (const choice of point.choices) {
                     await db.run(
-                        `INSERT INTO edges (project_id, from_id, to_id, label, text_color, trigger_time, logic_id, return_to_main, set_var, req_var, action_type, time_limit, is_default, shuffle_choices, pause_on_show, prompt, thumbnail, menu_style, menu_position)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        `INSERT INTO edges (project_id, from_id, to_id, label, text_color, trigger_time, logic_id, return_to_main, set_var, req_var, action_type, time_limit, is_default, shuffle_choices, pause_on_show, prompt, thumbnail, menu_style, menu_position,
+                            hotspot_x, hotspot_y, preview_start, preview_end, entry_time)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                         [project.id, clip.unique_id, choice.to, choice.label, choice.color, point.time, point.id, choice.returnHere,
                             choice.setFlag, choice.requireFlag, choice.actionType, point.timeLimit, choice.isDefault, point.shuffle, point.pause, point.prompt, choice.image,
-                            point.menuStyle, point.menuPosition]
+                            point.menuStyle, point.menuPosition, choice.pinX, choice.pinY, choice.previewStart, choice.previewEnd, choice.entryTime]
                     );
                 }
             }
@@ -3692,6 +3717,9 @@ app.post('/api/scene/choices', async (req, res) => {
             throw err;
         }
         const edges = await db.all('SELECT * FROM edges WHERE project_id = ? AND from_id = ? ORDER BY trigger_time ASC, id ASC', [project.id, clip.unique_id]);
+        const retained = new Set(edges.map(row => row.thumbnail));
+        await removeUnusedPublicAssets(previousCovers.map(row => row.thumbnail)
+            .filter(file => file.startsWith('/thumbnails/choice_') && !retained.has(file)));
         res.json({ success: true, edges });
     } catch (err) {
         sendApiError(res, err);

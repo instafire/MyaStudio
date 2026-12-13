@@ -55,7 +55,7 @@ Choose **Play sample** for *Last Signal*. Seven years after your sister vanishes
 
 In a scene's **Choices** panel or a moment during the scene, set **Menu style** and **Position** under the question. Use **Test choice** to jump to the decision.
 
-- **Video thumbnails** is the default. A small preview of each destination appears above its centered label. Hover or use the arrow keys to preview the clip silently. Move away to stop it. Select the picture or its label to start the branch from the beginning.
+- **Video thumbnails** is the default. A small preview of each destination appears above its centered label. Hover or use the arrow keys to preview the clip silently. Move away to stop it. Select the picture or its label to start the branch at the chosen time.
 - The menu stays transparent around each picture. The accent color marks the automatic choice on timed decisions.
 - On touchscreens or with reduced motion enabled, use the small play button to preview. Tap the rest of the card to choose. The countdown continues during previews unless you pause it.
 - Choose **Still thumbnails** for a fixed poster or **Text only** to hide the previews. Choices that end the story or continue the current scene have no separate clip to preview.
@@ -63,6 +63,28 @@ In a scene's **Choices** panel or a moment during the scene, set **Menu style** 
 - Click the countdown to pause or resume. Number keys select an answer. Press Enter to choose the focused answer.
 
 Older movies using the original glass style show video thumbnails automatically. If a decision is saved as **Text only**, switch its menu style to **Video thumbnails** to show the clips. Republish to update previously exported ZIPs.
+
+### Place choices on a shot
+
+Open **Design interaction** in a scene's Choices panel or in any decision during a scene. Pick **On-screen hotspots** to let viewers select an object in the frame. For a quick example, edit a new copy of *The Two Doors* and choose that style on The Hallway. The pins are already aligned with the doors.
+
+![Positioning choices on the two doors in the interaction designer](docs/screenshots/interaction.png)
+
+- Scrub **Show at** to find the frame. Choosing hotspots turns on **Freeze frame while choosing**. Pins have fixed positions within the picture, so leave this on if the object moves. A countdown can still run while the shot is frozen.
+- Drag a pin or select a choice and click the shot. Arrow keys move a focused pin by half a percent. Hold Shift for larger steps. **Space evenly** resets the layout. Viewers can use **Show list** to see full thumbnail choices without restarting the timer.
+- Use the up and down arrows to reorder a selected choice. Links, remembered flags, timer defaults and placed pins travel with the choice. Turn off shuffle to keep the order fixed.
+- Use **Cancel** to discard the draft, **Apply** to save, or **Apply & test** to open the player at this decision.
+
+### Control what each choice reveals
+
+In **Design interaction**, select a choice linked to a scene and open **Clip timing**. You can give two choices that share a clip different thumbnails, preview ranges and starting times.
+
+![Choosing a thumbnail and setting a preview and branch start](docs/screenshots/clip-timing.png)
+
+- Scrub to a frame and click **Use this frame**. **Use scene thumbnail** restores the scene's cover.
+- Use **Set in** and **Set out** to limit the silent hover preview. Press play to check the loop. These times also work when viewers tap the preview icon.
+- **Start here** sets where the movie continues after the choice. Earlier decisions in the destination are skipped. Paths and MP4 exports use the same starting time. **Reset timing** restores the whole preview and starts the branch at zero.
+- Changing the linked scene resets its choice thumbnail and timing. Recutting a destination scales the preview range and branch start with its new duration. Check the picture, pins and timing again if you replace or rearrange shots.
 
 ## 🎬 Making a movie
 
@@ -187,7 +209,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, transparent menus, hover and touch previews, text-only choices, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
+The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, transparent menus, hotspot placement, custom thumbnails, timed hover and touch previews, branch start times, text-only choices, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
 The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 

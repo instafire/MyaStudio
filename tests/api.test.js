@@ -374,13 +374,25 @@ test('mix moving and silent sources, reuse and recut independently, then duplica
     assert.equal(reused.data.clip.filepath, saved.filepath);
     assert.equal(reused.data.clip.in_bin, 0);
     const hallwayId = initial.project.start_clip_id;
+    const incoming = await api('POST', '/api/scene/choices', {
+        projectId, sceneId: reused.data.clip.unique_id,
+        points: [{ id: 'detour', time: 1, choices: [
+            { label: 'Jump ahead', to: hallwayId, entryTime: 4, previewStart: 2, previewEnd: 6 }
+        ] }]
+    });
+    assert.equal(incoming.status, 200);
     const recut = await api('POST', '/api/edit/render', { projectId, id: hallwayId, name: 'Beginning', edit: { ...edit, dissolve: true } });
     assert.equal(recut.status, 200, JSON.stringify(recut.data));
     const duration = recut.data.clip.duration;
     assert.ok(duration > 2.5 && duration < 2.8);
     const altered = await studio(projectId);
-    assert.equal(altered.edges.length, 2);
-    assert.ok(altered.edges.every(row => Math.abs(row.trigger_time - duration / 2) < 0.001));
+    const outgoing = altered.edges.filter(row => row.from_id === hallwayId);
+    assert.equal(outgoing.length, 2);
+    assert.ok(outgoing.every(row => Math.abs(row.trigger_time - duration / 2) < 0.001));
+    const jump = altered.edges.find(row => row.to_id === hallwayId);
+    assert.ok(Math.abs(jump.preview_start - duration / 4) < 0.001);
+    assert.ok(Math.abs(jump.preview_end - duration * 0.75) < 0.001);
+    assert.ok(Math.abs(jump.entry_time - duration / 2) < 0.001);
     assert.equal(altered.project.start_clip_id, hallwayId);
     const rejected = await api('POST', '/api/edit/render', { projectId, id: hallwayId, edit: { parts: [{ ...first, end: 99 }] } });
     assert.equal(rejected.status, 400);
@@ -459,4 +471,45 @@ test('export a chosen path with looped music, muted dialogue and timed captions'
     // Both original tracks were muted. Music must still be audible late in scene two.
     const samples = execFileSync(ffmpegPath, ['-v', 'error', '-ss', '8', '-i', file, '-t', '0.2', '-vn', '-f', 's16le', '-']);
     assert.ok(samples.some(byte => byte > 0));
+});
+
+test('hotspots, teaser ranges and jump times survive a project copy and publication', async () => {
+    const { data: { projectId } } = await api('POST', '/api/projects/sample', { sample: 'doors' });
+    createdProjects.add(projectId);
+    const { data } = await api('GET', '/api/studio/' + projectId);
+    const thumb = await api('POST', '/api/clip/thumbnail', {
+        id: data.edges[0].to_id, projectId, time: 1.25, forChoice: true
+    });
+    assert.equal(thumb.status, 200);
+    const settings = { pinX: 21.5, pinY: 73, previewStart: 0.35, previewEnd: 1.5, entryTime: 2.1 };
+    const saved = await api('POST', '/api/scene/choices', {
+        projectId, sceneId: data.project.start_clip_id,
+        points: [{ id: 'doors', time: 4, menuStyle: 'hotspots', pause: true, choices: [
+            { label: 'Red', to: data.edges[0].to_id, image: thumb.data.thumbnail, ...settings },
+            { label: 'Garden', to: data.edges[1].to_id, entryTime: 50, previewStart: 40, previewEnd: 99 }
+        ] }]
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    assert.equal(saved.data.edges[0].hotspot_x, settings.pinX);
+    assert.equal(saved.data.edges[1].entry_time, 0);
+    assert.equal(saved.data.edges[1].preview_end, null);
+    const copy = await api('POST', '/api/project/duplicate', { id: projectId });
+    const copyId = copy.data.project.id;
+    createdProjects.add(copyId);
+    const published = await api('POST', '/api/publish', { projectId: copyId, title: 'Hotspots ' + port });
+    assert.equal(published.status, 200, JSON.stringify(published.data));
+    createdExports.add(published.data.exportName);
+    const story = JSON.parse(fs.readFileSync(path.join(root, 'public/exports', published.data.exportName, 'story.json'), 'utf8'));
+    const point = story.choicePoints[0];
+    assert.equal(point.menuStyle, 'hotspots');
+    assert.equal(point.pause, true);
+    const red = point.choices.find(c => c.label === 'Red');
+    for (const [key, value] of Object.entries(settings)) assert.equal(red[key], value, key);
+    assert.ok(fs.existsSync(path.join(root, 'public/exports', published.data.exportName, red.image)));
+    assert.notEqual(red.image, story.scenes.find(scene => scene.id === red.to).poster);
+    const cleared = await api('POST', '/api/scene/choices', {
+        projectId, sceneId: data.project.start_clip_id, points: []
+    });
+    assert.equal(cleared.status, 200);
+    assert.ok(fs.existsSync(path.join(root, 'public', thumb.data.thumbnail)), 'the second project still uses this still');
 });

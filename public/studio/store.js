@@ -41,6 +41,7 @@ export const store = reactive({
     dialog: null,
     cutter: null,
     captionEditor: null,
+    interaction: null,
     preview: null,
     pathsOpen: false,
     publishOpen: false,
@@ -56,9 +57,9 @@ export const store = reactive({
 window.addEventListener('hashchange', async () => {
     if (store.route.name === 'movie') {
         document.activeElement?.blur();
-        if (store.captionEditor) {
+        if (store.captionEditor || store.interaction) {
             history.replaceState(null, '', '#/movie/' + store.route.projectId);
-            toast('Save or close the caption editor first.', 'info');
+            toast(store.interaction ? 'Apply or cancel your interaction edits first.' : 'Save or close the caption editor first.', 'info');
             return;
         }
         if (store.saving || store.uploads.some(item => !item.error) || !(await flushAll())) {
@@ -732,6 +733,13 @@ export function placeOnMap(clip, x, y) {
     if (store.project && !store.project.start_clip_id) setStart(clip, { quiet: true });
 }
 
+export async function choiceThumbnail(clip, time) {
+    const result = await track(api.post('/api/clip/thumbnail', {
+        projectId: store.project.id, id: clip.unique_id, time, forChoice: true
+    }));
+    return result.thumbnail;
+}
+
 export async function captureThumbnail(clip, time) {
     try {
         const result = await track(api.post('/api/clip/thumbnail', { projectId: store.project.id, id: clip.unique_id, time: Math.max(0, Number(time) || 0) }));
@@ -837,6 +845,7 @@ export function connectChoice(clip, choiceKey, targetId) {
         const choice = point.choices.find(item => item.key === choiceKey);
         if (choice) {
             choice.action = 'scene';
+            if (choice.to !== targetId) U.resetDestination(choice);
             choice.to = targetId;
             if (!choice.label) choice.label = sceneLabel(targetId);
             ensureOnMap(targetId, clip);

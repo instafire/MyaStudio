@@ -7,6 +7,7 @@ import {
 import { Library } from './library.js';
 import { StoryMap } from './storymap.js';
 import { Inspector } from './inspector.js';
+import { InteractionDesigner } from './interaction.js';
 import { CaptionEditor } from './captions.js';
 import { Cutter } from './cutter.js';
 import { PathExplorer } from './paths.js';
@@ -18,7 +19,7 @@ const { ref, computed, watch, onMounted, onBeforeUnmount } = Vue;
 
 export const Editor = {
     name: 'Editor',
-    components: { Library, StoryMap, Inspector, Cutter, CaptionEditor, PathExplorer, PreviewModal, PublishModal, HelpModal },
+    components: { Library, StoryMap, Inspector, Cutter, CaptionEditor, InteractionDesigner, PathExplorer, PreviewModal, PublishModal, HelpModal },
     setup() {
         const title = ref('');
         const dragDepth = ref(0);
@@ -55,7 +56,7 @@ export const Editor = {
             store.mobilePanel = 'right';
         };
 
-        const overlay = computed(() => !!(store.captionEditor || store.cutter || store.pathsOpen || store.preview || store.publishOpen || store.dialog || store.helpOpen));
+        const overlay = computed(() => !!(store.interaction || store.captionEditor || store.cutter || store.pathsOpen || store.preview || store.publishOpen || store.dialog || store.helpOpen));
         watch(overlay, active => {
             if (active) document.querySelectorAll('.scene-preview video, .bin-card video').forEach(video => video.pause());
         });
@@ -112,7 +113,7 @@ export const Editor = {
         };
 
         const beforeUnload = event => {
-            if (store.captionEditor || store.saving || store.pendingEdits || store.uploads.some(item => !item.error)) {
+            if (store.interaction || store.captionEditor || store.saving || store.pendingEdits || store.uploads.some(item => !item.error)) {
                 event.preventDefault();
                 event.returnValue = '';
             }
@@ -172,6 +173,7 @@ export const Editor = {
             <inspector />
         </div>
         <cutter v-if="store.cutter" />
+        <interaction-designer v-if="store.interaction" />
         <caption-editor v-if="store.captionEditor" />
         <path-explorer v-if="store.pathsOpen" v-show="!store.preview" />
         <preview-modal v-if="store.preview" />

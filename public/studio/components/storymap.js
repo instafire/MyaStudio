@@ -206,6 +206,12 @@ export const StoryMap = {
             el.value.setPointerCapture(event.pointerId);
         }
 
+        // Pointer handlers already selected the node. A synthetic touch click
+        // would hit the newly opened drawer backdrop and close it again.
+        function onNodeTouchEnd(event) {
+            if (event.cancelable && !event.target.closest('button')) event.preventDefault();
+        }
+
         function startNodeDrag(event, clip) {
             if (event.button !== 0) return;
             event.stopPropagation();
@@ -388,7 +394,7 @@ export const StoryMap = {
         return {
             el, store, view, nodes, rowsById, edges, draftPath, hoverEdge, transform, zoomLabel, link, pan, fileInput,
             binClips, offMapScenes, nodeClass, isStart, summary, hasWarning, isDim, modeOf,
-            onPointerDown, onPointerMove, onPointerUp, startNodeDrag, startLink, onDragOver, onDrop,
+            onPointerDown, onPointerMove, onPointerUp, onNodeTouchEnd, startNodeDrag, startLink, onDragOver, onDrop,
             zoomAt, fit, tidyLayout, addAllToMap, newScene, onFiles, select, openPreview, setMode,
             fmtDuration, sceneName, sceneLabel, addChoice
         };
@@ -422,7 +428,7 @@ export const StoryMap = {
                 <path v-if="draftPath" class="edge-draft" :d="draftPath" marker-end="url(#arrow-choice)"></path>
             </svg>
 
-            <div v-for="clip in nodes" :key="clip.unique_id" class="node" :class="nodeClass(clip)" :data-id="clip.unique_id"
+            <div v-for="clip in nodes" :key="clip.unique_id" class="node" :class="nodeClass(clip)" :data-id="clip.unique_id" @touchend="onNodeTouchEnd"
                 :style="{ left: (clip.x || 0) + 'px', top: (clip.y || 0) + 'px' }" @pointerdown.stop="select(clip.unique_id)">
                 <span class="port-in" aria-hidden="true"></span>
                 <div class="node-head" @pointerdown="startNodeDrag($event, clip)">

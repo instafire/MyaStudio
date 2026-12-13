@@ -332,7 +332,7 @@ html.mya-player-page body { height: 100dvh; }
     max-height: min(14vh, 3.6em);
     overflow-y: auto;
 }
-.mp-prompt:empty, .mp-countdown:has(.mp-timer-button[hidden]) { display: none; }
+.mp-prompt:empty, .mp-countdown:not(:has(.mp-timer-button:not([hidden]))) { display: none; }
 .mp-choice-list {
     display: flex;
     flex-wrap: wrap;
@@ -670,6 +670,79 @@ html.mya-player-page body { height: 100dvh; }
     .mp-synopsis { display: none; }
     .mp-journey { display: none; }
 }
+/* Interactive pins sit on the video itself. The film stays centered while
+   markers are visible, including in portrait and fullscreen layouts. */
+.mp-pin { display: none; }
+.mya-player.mp-pinned .mp-video { object-position: center; transition-property: opacity; }
+.mya-player .mp-choices.is-pinned {
+    inset: 0;
+    width: 100%;
+    max-height: none;
+    transform: none;
+    pointer-events: none;
+    justify-content: flex-end;
+    padding: 0 10px max(2%, env(safe-area-inset-bottom));
+    transition-property: opacity;
+}
+.mp-pinned.mp-menu-top .mp-choices.is-pinned { justify-content: flex-start; padding-top: min(12vh, 70px); }
+.is-pinned .mp-choice-list {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: var(--film-width);
+    height: var(--film-height);
+    display: block;
+    overflow: visible;
+    padding: 0;
+}
+.is-pinned .mp-choice-list > * {
+    position: absolute;
+    left: var(--pin-x);
+    top: var(--pin-y);
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+    pointer-events: auto;
+}
+.is-pinned .mp-choice-list > :is(:hover, :focus-within) { z-index: 2; }
+.is-pinned .mp-choice-list .mp-choice { width: 44px; height: 44px; min-height: 0; padding: 0; justify-content: center; }
+.is-pinned :is(.mp-thumb, .mp-preview-toggle) { display: none; }
+.is-pinned .mp-pin {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    background: #090e1e80;
+    font: 700 15px/1 var(--mp-font);
+    box-shadow: 0 0 0 5px #ffffff24, 0 2px 12px #0009;
+    transition: transform 150ms, background 150ms;
+}
+.is-pinned .mp-choice:is(:hover, :focus-visible, .is-chosen) .mp-pin {
+    background: #fff;
+    color: #141820;
+    text-shadow: none;
+    transform: scale(1.12);
+}
+.is-pinned .mp-choice-label {
+    position: absolute;
+    top: 100%;
+    left: calc(50% + var(--label-shift, 0px));
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(27vw, 180px);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: clamp(13px, 1.5vw, 17px);
+    pointer-events: auto;
+}
+.is-pinned .mp-label-above .mp-choice-label { top: auto; bottom: 100%; }
+.is-pinned .mp-countdown { position: relative; }
+.is-pinned .mp-countdown button { pointer-events: auto; }
+.mp-switch-layout { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
     .mya-player *, .mya-player *::before, .mya-player *::after {
         transition-duration: 0.01ms !important;

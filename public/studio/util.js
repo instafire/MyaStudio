@@ -97,6 +97,7 @@ export function initials(title) {
 
 export function newChoice(extra = {}) {
     return {
+        ...window.MyaStory.choiceSettings(),
         key: uid('c'),
         label: '',
         action: 'scene',
@@ -109,6 +110,15 @@ export function newChoice(extra = {}) {
         color: null,
         ...extra
     };
+}
+
+export function resetDestination(choice) {
+    choice.image = null;
+    resetBranchTiming(choice);
+}
+
+export function resetBranchTiming(choice) {
+    Object.assign(choice, { previewStart: 0, previewEnd: null, entryTime: 0 });
 }
 
 export function pointsFromEdges(edges) {
@@ -136,6 +146,7 @@ export function pointsFromEdges(edges) {
         }
         const action = ['end', 'next', 'dismiss'].includes(edge.action_type) ? edge.action_type : 'scene';
         points.get(key).choices.push(newChoice({
+            ...window.MyaStory.choiceSettings(edge),
             key: `e${edge.id}`,
             label: edge.label || '',
             action,
@@ -163,6 +174,7 @@ export function pointsToPayload(points) {
         menuStyle: point.menuStyle,
         menuPosition: point.menuPosition,
         choices: point.choices.map(choice => ({
+            ...window.MyaStory.choiceSettings(choice),
             label: choice.label || '',
             action: choice.action || 'scene',
             to: choice.action === 'scene' ? (choice.to || null) : null,
@@ -225,6 +237,7 @@ export function buildStory(project, clips, pointsByScene) {
                 menuStyle: point.menuStyle,
                 menuPosition: point.menuPosition,
                 choices: point.choices.map(choice => ({
+                    ...window.MyaStory.choiceSettings(choice),
                     id: choice.key,
                     label: choice.label,
                     action: choice.action,

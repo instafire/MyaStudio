@@ -111,3 +111,40 @@ test('deep stories yield complete routes before the search budget runs out', () 
     assert.equal(changed.routes[0].id, result.routes[0].id);
     assert.ok(changed.missing.some(e => e.title === 'Lost'));
 });
+
+test('hotspots keep their objects through filtering and shuffling, with independent preview and branch times', () => {
+    const story = buildStory(sampleMovie());
+    const point = story.choicePoints.find(p => p.sceneId === 'signal');
+    point.menuStyle = 'hotspots';
+    point.shuffle = true;
+    point.choices.unshift({ id: 'locked', label: 'Hidden option', action: 'end', requireFlag: 'key' });
+    Object.assign(point.choices[1], { previewStart: 0.75, previewEnd: 1.25, entryTime: 2.5 });
+    const engine = core.createEngine(story, { random: () => 0 });
+    engine.start();
+    const decision = engine.pointDue(6);
+    assert.deepEqual(decision.choices.map(c => c.pinX), [75, 50]);
+    const gate = decision.choices[1];
+    assert.equal(gate.previewStart, 0.75);
+    assert.equal(gate.previewEnd, 1.25);
+    assert.deepEqual(engine.choose(point.id, gate.id), { type: 'play', sceneId: 'breach', time: 2.5 });
+    assert.deepEqual(segments(explore(story).routes[0])[1], { sceneId: 'breach', start: 2.5, end: 6, duration: 3.5 });
+    assert.deepEqual(core.choiceSettings({ pinX: -1, pinY: 99, entryTime: 6, previewStart: -3, previewEnd: 20 }, 6),
+        { pinX: 4, pinY: 96, previewStart: 0, previewEnd: null, entryTime: 0 });
+});
+
+test('landing after a cue skips it, and going back reopens the original decision', () => {
+    const story = buildStory(sampleMovie());
+    const point = story.choicePoints.find(p => p.sceneId === 'signal');
+    const gate = point.choices[0];
+    point.pause = true;
+    gate.entryTime = 7;
+    const engine = core.createEngine(story);
+    engine.start();
+    engine.pointDue(6);
+    assert.equal(engine.choose(point.id, gate.id).time, 7);
+    assert.equal(engine.pointDue(7), null);
+    const back = engine.goBack();
+    assert.equal(back.showPointId, point.id);
+    assert.equal(back.time, point.time);
+    assert.ok(engine.openPoint(point.id));
+});

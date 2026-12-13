@@ -105,13 +105,43 @@
 
     // --- Normalisation ---------------------------------------------------------
 
-    function normalizeChoice(raw, index, pointId) {
+    // Shared by SQLite rows, studio drafts and published stories. Pin positions
+    // are percentages of the picture, independent of letterboxing and device.
+    function choiceSettings(raw = {}, duration) {
+        const coordinate = value => value == null || value === '' || !Number.isFinite(Number(value))
+            ? null : Math.max(4, Math.min(96, Number(value)));
+        const limit = duration > 0 ? duration : 86400;
+        const start = Math.max(0, num(raw.previewStart ?? raw.preview_start, 0));
+        const end = num(raw.previewEnd ?? raw.preview_end, 0);
+        const entry = Math.max(0, num(raw.entryTime ?? raw.entry_time, 0));
+        const previewStart = start < limit ? start : 0;
+        return {
+            pinX: coordinate(raw.pinX ?? raw.hotspot_x),
+            pinY: coordinate(raw.pinY ?? raw.hotspot_y),
+            previewStart,
+            previewEnd: end > previewStart && end <= limit ? end : null,
+            entryTime: entry < limit ? entry : 0
+        };
+    }
+
+    function hotspotPosition(choice, index, count) {
+        const columns = count <= 4 ? count : Math.ceil(count / 2);
+        const row = Math.floor(index / columns);
+        const width = Math.min(columns, count - row * columns);
+        return {
+            pinX: choice.pinX ?? (index % columns + 1) * 100 / (width + 1),
+            pinY: choice.pinY ?? (count <= 4 ? 50 : row ? 66 : 34)
+        };
+    }
+
+    function normalizeChoice(raw, index, pointId, durations) {
         const choice = raw || {};
         let action = str(choice.action).toLowerCase();
         if (action === 'target') action = 'scene';
         if (!ACTIONS.has(action)) action = 'scene';
         const to = str(choice.to) || null;
         return {
+            ...choiceSettings(choice, durations.get(to)),
             id: str(choice.id) || (pointId + ':' + index),
             label: str(choice.label),
             action,
@@ -153,7 +183,7 @@
     function normalizeMenu(menuStyle, menuPosition) {
         return {
             // Older projects used 'glass' for hoverable thumbnails.
-            menuStyle: ['minimal', 'posters'].includes(menuStyle) ? menuStyle : 'video',
+            menuStyle: ['minimal', 'posters', 'hotspots'].includes(menuStyle) ? menuStyle : 'video',
             menuPosition: ['top', 'bottom'].includes(menuPosition) ? menuPosition : 'auto'
         };
     }
@@ -172,7 +202,8 @@
             seen.add(scene.id);
             sceneList.push(scene);
         });
-        const ids = new Set(sceneList.map(scene => scene.id));
+        const durations = new Map(sceneList.map(scene => [scene.id, scene.duration]));
+        const ids = new Set(durations.keys());
         sceneList.forEach(scene => {
             if (scene.next && (!ids.has(scene.next))) scene.next = null;
             if (scene.timeout && !ids.has(scene.timeout.to)) scene.timeout = null;
@@ -188,8 +219,10 @@
             while (pointIds.has(id)) id = id + '_' + pointIndex;
             pointIds.add(id);
             const choices = (Array.isArray(point.choices) ? point.choices : [])
-                .map((choice, index) => normalizeChoice(choice, index, id));
-            choices.forEach(choice => {
+                .map((choice, index) => normalizeChoice(choice, index, id, durations));
+            choices.forEach((choice, index) => {
+                // Resolve before filtering or shuffling so a pin stays on its object.
+                if (point.menuStyle === 'hotspots') Object.assign(choice, hotspotPosition(choice, index, choices.length));
                 if (choice.action === 'scene' && (!choice.to || !ids.has(choice.to))) {
                     choice.to = choice.to && ids.has(choice.to) ? choice.to : null;
                     choice.incomplete = true;
@@ -657,7 +690,7 @@
                 state.returnStack.push({ sceneId: from.id, time: resumeAt, pointId: atEnd ? point.id : null });
                 if (state.returnStack.length > 30) state.returnStack.shift();
             }
-            return enter(target.id, 0);
+            return enter(target.id, choice.entryTime);
         }
 
         function advancePlaylist() {
@@ -708,7 +741,11 @@
             state.returnStack = checkpoint.returnStack.map(item => Object.assign({}, item));
             state.playlistIndex = checkpoint.playlistIndex;
             state.journey = state.journey.slice(0, checkpoint.journeyLength);
-            return enter(checkpoint.sceneId, Math.max(0, checkpoint.time - 1.5), checkpoint.pointId);
+            // A frozen choice must return to the authored frame. A moving
+            // choice gets a short lead-in to reorient the viewer.
+            const point = index.pointMap.get(checkpoint.pointId);
+            const time = point?.pause ? checkpoint.time : Math.max(0, checkpoint.time - 1.5);
+            return enter(checkpoint.sceneId, time, checkpoint.pointId);
         }
 
         function snapshot(time, pendingPointId = null) {
@@ -789,6 +826,8 @@
         STORY_VERSION,
         END_POINT_WINDOW,
         normalizeMenu,
+        choiceSettings,
+        hotspotPosition,
         normalizeStory,
         analyzeStory,
         createEngine,

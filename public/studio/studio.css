@@ -1426,3 +1426,144 @@ main.hub-inner { padding: 32px 0 48px; }
     .paths-summary { font-size: 10px; }
     .path-steps li .btn .ico { display: none; }
 }
+
+/* Interaction designer */
+.design-btn { color: #d0e5ff; border-color: var(--accent-line); background: var(--accent-soft); }
+.modal-interaction { width: min(1060px, 100%); min-width: 0; }
+.modal-interaction .modal-head { padding: 15px 20px; border-bottom: 1px solid var(--line); }
+.modal-interaction .modal-head > .ico { color: var(--accent-2); }
+.modal-interaction .modal-body { padding: 0; gap: 0; grid-template-columns: minmax(0, 1fr) 312px; }
+.modal-interaction .modal-foot { padding: 14px 20px; border-top: 1px solid var(--line); }
+.ix-options, .ix-monitor { min-width: 0; padding: 18px 20px; }
+.ix-options { align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px; border-left: 1px solid var(--line); }
+.ix-monitor { background: var(--bg-raised); display: flex; flex-direction: column; gap: 13px; }
+.ix-head { justify-content: space-between; font-size: 12px; }
+.ix-head .segmented { flex: none; }
+.ix-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    background: #000;
+    min-height: 170px;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px var(--line-2);
+}
+.ix-frame { position: relative; width: min(100%, calc(min(44vh, 425px) * var(--ratio, 1.78))); }
+.ix-cover { font-size: 11px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ix-cover img { width: 104px; height: 60px; object-fit: contain; border-radius: 6px; background: #000; }
+.ix-cover .row { justify-content: space-between; }
+.ix-frame video { display: block; width: 100%; max-height: min(44vh, 425px); pointer-events: none; }
+.ix-frame.placing { cursor: crosshair; }
+.ix-pins { pointer-events: none; }
+.ix-pin {
+    width: 31px;
+    height: 31px;
+    position: absolute;
+    transform: translate(-50%, -50%);
+    background: #0d1224b0;
+    color: #fff;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px #ffffff22, 0 2px 12px #0009;
+    cursor: grab;
+    touch-action: none;
+    pointer-events: auto;
+    font: 700 13px/1 var(--font);
+    user-select: none;
+    z-index: 1;
+}
+.ix-pin:active { cursor: grabbing; }
+.ix-pin[aria-pressed=true] { background: #206de5; box-shadow: 0 0 0 6px #2f8cff66, 0 2px 16px #000b; z-index: 2; }
+.ix-pin span {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    max-width: min(26vw, 174px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: 600 13px/1.4 var(--font);
+    pointer-events: none;
+    text-shadow: 0 1px 2px #000, 0 2px 6px #000, 0 1px 12px #000;
+}
+.ix-pin.above span { top: auto; bottom: calc(100% + 8px); }
+.ix-sample {
+    position: absolute;
+    inset: auto 4% 6%;
+    text-align: center;
+    text-shadow: 0 1px 3px #000, 0 1px 7px #000, 0 2px 16px #000;
+    color: white;
+    pointer-events: none;
+    font: 600 clamp(15px, 1.6vw, 23px)/1.15 var(--display);
+    overflow-wrap: anywhere;
+}
+.ix-sample.top { top: 6%; bottom: auto; }
+.ix-sample strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ix-sample > div { display: flex; justify-content: center; gap: 14px; margin-top: 10px; }
+.ix-sample button {
+    width: 22%;
+    min-width: 0;
+    padding: 0;
+    text-align: center;
+    color: inherit;
+    background: none;
+    border: none;
+    font: 600 13px/1.35 var(--font);
+    text-shadow: inherit;
+    pointer-events: auto;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.ix-sample img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 6px; }
+.ix-sample button[aria-pressed=true] img { border: 2px solid var(--accent-2); }
+.ix-time { gap: 12px; font-size: 11px; }
+.ix-time .label, .ix-tools button { flex: none; }
+.ix-time .range { min-width: 0; margin: 0; }
+.ix-time .input-time { flex: 0 0 104px; }
+.ix-tools { justify-content: space-between; font-size: 12px; }
+.ix-arrow .ico { transform: rotate(90deg); }
+.ix-answers { display: grid; max-height: 215px; gap: 4px; overflow: auto; grid-template-columns: minmax(0, 1fr); }
+.ix-answers button {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px;
+    background: var(--panel-2);
+    border: 1px solid transparent;
+    color: var(--text);
+    border-radius: 9px;
+    font: 550 12px/1.4 var(--font);
+}
+.ix-answers button:hover { background: var(--panel-4); }
+.ix-answers button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); }
+.ix-answers button[aria-pressed=true] .choice-num { background: #2368da; color: white; }
+.ix-answers img { width: 48px; height: 30px; border-radius: 4px; object-fit: cover; }
+.ix-answers .ico { color: var(--gold); flex: none; margin-left: auto; }
+.ix-marks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ix-marks .input-time { width: 100%; }
+.ix-marks .field { grid-template-columns: minmax(0, 1fr); }
+.ix-marks .field:nth-child(-n+2) .label { color: var(--accent-2); }
+.ix-marks .field:last-child .label, .modal-interaction .ix-warning { color: var(--gold); }
+.ix-warning { font-size: 12px; }
+.ix-scrub { position: relative; min-width: 0; display: flex; }
+.ix-scrub::before, .ix-scrub::after { content: ""; position: absolute; pointer-events: none; }
+.ix-scrub::before { top: -4px; bottom: -4px; left: var(--in); right: calc(100% - var(--out)); background: #2f8cff36; border-inline: 2px solid var(--accent); }
+.ix-scrub::after { left: var(--entry); top: -6px; bottom: -6px; width: 2px; background: var(--gold); }
+.ix-scrub .range { position: relative; }
+@media (max-width: 850px) {
+    .modal-interaction .modal-body { grid-template-columns: minmax(0, 1fr); }
+    .ix-monitor, .ix-options { padding: 14px; gap: 11px; }
+    .ix-options { border-left: 0; border-top: 1px solid var(--line); }
+    .ix-marks { gap: 6px; }
+    .ix-marks .input-time, .ix-marks .btn { font-size: 11px; padding-inline: 3px; }
+    .ix-marks .label { font-size: 9px; }
+    .modal-interaction .modal-foot { position: sticky; bottom: 0; padding: 10px; background: var(--panel); z-index: 3; }
+    .modal-interaction .modal-foot .btn { padding-inline: 9px; }
+    .ix-sample button { font-size: 11px; }
+    .ix-pin { width: 27px; height: 27px; }
+    .ix-pin span { font-size: 11px; white-space: normal; width: max-content; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}

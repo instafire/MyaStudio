@@ -22,6 +22,8 @@ export const HelpModal = {
             <div><b>Scene</b><span>A part of a video, cut in the cutter. Each scene is a card on the story map.</span></div>
             <div><b>Start scene</b><span>Where the movie begins. The first scene you cut becomes the start automatically.</span></div>
             <div><b>Choices</b><span>Offer a decision during a scene or at the end. You can add a countdown and pick what happens when time runs out.</span></div>
+            <div><b>Design interaction</b><span>Reorder answers and set the decision time. Choose On-screen hotspots to place answers directly on the shot. Drag a pin or select it and use the arrow keys.</span></div>
+            <div><b>Clip timing</b><span>Set the hover preview range, pick a thumbnail and choose when the destination starts. These settings apply to a single choice.</span></div>
             <div><b>Test choice</b><span>Jump straight to a decision with no flags set. Use Paths to test a decision with previous answers in place.</span></div>
             <div><b>Paths</b><span>Find routes to endings, test decisions and mark routes reviewed on this device. Export one route as a video or add it to Media for a new cut.</span></div>
             <div><b>Continue</b><span>The scene flows straight into another one, with no choice. Good for joining paths back together.</span></div>

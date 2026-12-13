@@ -141,7 +141,13 @@
             type: 'button', class: 'mp-timer-button', hidden: true, on: { click: togglePlay }
         }, [timerText, timerAction]);
         const choiceList = h('div', { class: 'mp-choice-list', role: 'group', 'aria-label': 'Choices' });
-        const choicesEl = h('div', { class: 'mp-choices', 'aria-hidden': 'true' }, [promptEl, choiceList, h('div', { class: 'mp-countdown' }, [timerEl, timerButton])]);
+        const layoutButton = h('button', {
+            type: 'button', class: 'mp-timer-button mp-switch-layout', hidden: true,
+            on: { click: () => {
+                if (choice && !choice.chosen) setHotspots(!choicesEl.classList.contains('is-pinned'));
+            } }
+        });
+        const choicesEl = h('div', { class: 'mp-choices', 'aria-hidden': 'true' }, [promptEl, choiceList, h('div', { class: 'mp-countdown' }, [timerEl, timerButton, layoutButton])]);
 
         const progressBuffer = h('span', { class: 'mp-progress-buffer' });
         const progressFill = h('span', { class: 'mp-progress-fill' });
@@ -607,6 +613,7 @@
             if (!preview || (owner && owner !== preview.card)) return;
             choicePreview = null;
             const { card, video, toggle } = preview;
+            if (preview.raf) cancelAnimationFrame(preview.raf);
             card.classList.remove('is-previewing');
             toggle.setAttribute('aria-pressed', 'false');
             toggle.innerHTML = ICONS.play;
@@ -616,14 +623,14 @@
             video.remove();
         }
 
-        function enableChoicePreview(card, button, frame, target, label) {
+        function enableChoicePreview(card, button, frame, target, label, item) {
             const toggle = h('button', {
                 type: 'button', class: 'mp-preview-toggle', html: ICONS.play,
                 'aria-label': 'Preview ' + label, 'aria-pressed': 'false'
             });
             card.appendChild(toggle);
             const start = () => {
-                if (destroyed || !choice || choice.chosen || choicesEl.inert || document.hidden) return;
+                if (destroyed || !choice || choice.chosen || choicesEl.inert || document.hidden || choicesEl.classList.contains('is-pinned')) return;
                 if (choicePreview?.card === card) return;
                 stopChoicePreview();
                 const video = h('video', {
@@ -645,9 +652,29 @@
                     video.classList.toggle('is-portrait', video.videoHeight > video.videoWidth);
                     card.classList.add('is-previewing');
                 });
+                const { previewStart, previewEnd } = item;
+                const trimmed = previewStart > 0 || previewEnd != null;
+                if (trimmed) {
+                    video.loop = false;
+                    video.preload = 'auto';
+                    const playRange = () => {
+                        if (choicePreview?.video !== video) return;
+                        if (previewStart >= video.duration) return failed();
+                        video.currentTime = previewStart;
+                        video.play().catch(failed);
+                    };
+                    video.addEventListener('loadedmetadata', playRange, { once: true });
+                    video.addEventListener('ended', playRange);
+                    const checkEnd = () => {
+                        if (choicePreview?.video !== video) return;
+                        if (!video.seeking && video.currentTime >= previewEnd) video.currentTime = previewStart;
+                        choicePreview.raf = requestAnimationFrame(checkEnd);
+                    };
+                    if (previewEnd != null) choicePreview.raf = requestAnimationFrame(checkEnd);
+                }
                 video.src = target.src;
                 frame.appendChild(video);
-                video.play().catch(failed);
+                if (!trimmed) video.play().catch(failed);
             };
             const allowMotion = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             card.addEventListener('pointerenter', event => {
@@ -710,6 +737,9 @@
                 on: { click: () => pick(item, false) }
             });
             const caption = h('span', { class: 'mp-choice-label', text: label });
+            if (style === 'hotspots') {
+                button.appendChild(h('span', { class: 'mp-pin', 'aria-hidden': 'true', text: String(index + 1) }));
+            }
             if (style === 'minimal' || (!target?.src && !item.image && !target?.poster)) {
                 button.appendChild(caption);
                 return { card: button, button };
@@ -720,8 +750,39 @@
             ]);
             choiceArtwork(frame, item.image || target?.poster, target);
             button.append(frame, caption);
-            if (style === 'video' && target?.src) enableChoicePreview(card, button, frame, target, label);
+            if ((style === 'video' || style === 'hotspots') && target?.src) enableChoicePreview(card, button, frame, target, label, item);
             return { card, button };
+        }
+
+        // Position markers in the actual picture, excluding letterbox bars.
+        // The list uses the same buttons so timers, keys and story state survive a switch.
+        function fitHotspots() {
+            if (!activeVideo?.videoWidth || !choicesEl.classList.contains('is-pinned')) return;
+            const { videoWidth, videoHeight } = activeVideo;
+            const scale = Math.min(root.clientWidth / videoWidth, root.clientHeight / videoHeight);
+            choiceList.style.setProperty('--film-width', scale * videoWidth + 'px');
+            choiceList.style.setProperty('--film-height', scale * videoHeight + 'px');
+            // Keep the label inside the viewport even for objects at the edge.
+            const half = Math.min(root.clientWidth * 0.135, 90) + 6;
+            for (const card of choiceList.children) {
+                const x = root.clientWidth / 2 + scale * videoWidth * (parseFloat(card.style.getPropertyValue('--pin-x')) / 100 - 0.5);
+                card.style.setProperty('--label-shift', Math.max(half, Math.min(root.clientWidth - half, x)) - x + 'px');
+            }
+        }
+
+        let pinObserver;
+        function setHotspots(enabled) {
+            stopChoicePreview();
+            pinObserver?.disconnect();
+            choicesEl.classList.toggle('is-pinned', enabled);
+            root.classList.toggle('mp-pinned', enabled);
+            layoutButton.textContent = enabled ? 'Show list' : 'Show hotspots';
+            choiceList.scrollTop = 0;
+            if (enabled) {
+                fitHotspots();
+                pinObserver ??= new ResizeObserver(fitHotspots);
+                pinObserver.observe(root);
+            }
         }
 
         function openChoices(point, choices) {
@@ -745,6 +806,11 @@
             choiceList.style.setProperty('--mp-count', String(columns));
             const buttons = choices.map((item, index) => {
                 const { card, button } = choiceCard(item, index, automatic, point.menuStyle);
+                if (point.menuStyle === 'hotspots') {
+                    card.style.setProperty('--pin-x', item.pinX + '%');
+                    card.style.setProperty('--pin-y', item.pinY + '%');
+                    card.classList.toggle('mp-label-above', item.pinY > 74);
+                }
                 choiceList.appendChild(card);
                 return button;
             });
@@ -752,6 +818,8 @@
             const limit = Number(point.timeLimit) || 0;
             timerEl.hidden = !(limit > 0);
             timerText.hidden = timerButton.hidden = !(limit > 0);
+            layoutButton.hidden = point.menuStyle !== 'hotspots';
+            setHotspots(!layoutButton.hidden);
             placeMenu(point);
             root.classList.remove('mp-hide-cursor');
             window.clearTimeout(controlsTimer);
@@ -829,7 +897,8 @@
             stopChoicePreview();
             choice = null;
             syncLayers();
-            root.classList.remove('mp-choosing', 'mp-menu-top');
+            pinObserver?.disconnect();
+            root.classList.remove('mp-choosing', 'mp-menu-top', 'mp-pinned');
             choicesEl.classList.remove('is-open', 'has-chosen');
             choicesEl.setAttribute('aria-hidden', 'true');
             window.setTimeout(() => { if (!choice) choiceList.innerHTML = ''; }, 280);
@@ -1354,6 +1423,7 @@
             choose: index => { if (choice && choice.choices[index]) pick(choice.choices[index], false); },
             destroy() {
                 destroyed = true;
+                pinObserver?.disconnect();
                 stopChoicePreview();
                 if (rafId) window.cancelAnimationFrame(rafId);
                 clearSceneTimeout();

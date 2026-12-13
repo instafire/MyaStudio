@@ -6,7 +6,7 @@ import {
     toast, sourceVideoOf, issuesFor, sceneLabel, flagNames, updateProject, uploadFiles, clipById, reachable, ensureOnMap
 } from '../store.js';
 import { readEdit } from '../edit-model.mjs';
-import { fmt, fmtPrecise, fmtDuration, sceneName, videoName, round, clamp } from '../util.js';
+import { fmt, fmtPrecise, fmtDuration, sceneName, videoName, round, clamp, resetDestination } from '../util.js';
 
 const { ref, computed, watch, nextTick } = Vue;
 
@@ -66,7 +66,15 @@ const ChoicePointEditor = {
             props.point.choices.forEach(item => { item.isDefault = item === choice ? !item.isDefault : false; });
             save();
         };
+        const design = () => {
+            store.interaction = { clip: props.clip, point: props.point, earliest: earliest.value, latest: latest.value };
+        };
+        const changeStyle = () => {
+            if (props.point.menuStyle === 'hotspots') props.point.pause = true;
+            save();
+        };
         const setTarget = (choice, value) => {
+            if (choice.to !== value) resetDestination(choice);
             if (value === '__end') {
                 choice.action = 'end';
                 choice.to = null;
@@ -93,7 +101,7 @@ const ChoicePointEditor = {
         });
         const percent = computed(() => (duration.value ? clamp((props.point.time / duration.value) * 100, 0, 100) : 100));
         return {
-            store, duration, earliest, latest, setTime, moveTime, save, targets, targetClip, hasTarget, openPreview, leadTime, customTimer, setTimer, setDefault, setTarget, targetValue, useCurrentTime,
+            store, duration, earliest, latest, design, changeStyle, setTime, moveTime, save, targets, targetClip, hasTarget, openPreview, leadTime, customTimer, setTimer, setDefault, setTarget, targetValue, useCurrentTime,
             isFocused, defaultLabel, percent, TIMER_PRESETS, flagNames, fmtPrecise, fmt, sceneName, addChoice, removeChoice, removePoint
         };
     },
@@ -110,10 +118,11 @@ const ChoicePointEditor = {
         <div class="decision-appearance">
             <label class="field">
                 <span class="label">Menu style</span>
-                <select class="select select-sm" aria-label="Menu style" v-model="point.menuStyle" @change="save">
+                <select class="select select-sm" aria-label="Menu style" v-model="point.menuStyle" @change="changeStyle">
                     <option value="video">Video thumbnails</option>
                     <option value="posters">Still thumbnails</option>
                     <option value="minimal">Text only</option>
+                    <option value="hotspots">On-screen hotspots</option>
                 </select>
             </label>
             <label class="field">
@@ -128,6 +137,8 @@ const ChoicePointEditor = {
         <p v-if="point.menuStyle === 'minimal'" class="hint">Centered text appears directly over the video with a transparent background.</p>
         <p v-if="point.menuStyle === 'video'" class="hint">Hover to preview each clip silently, or tap its play button on a phone. Labels are centered below the thumbnails.</p>
         <p v-if="point.menuStyle === 'posters'" class="hint">Your text appears below a still from each destination.</p>
+        <p v-if="point.menuStyle === 'hotspots'" class="hint">Place each choice over an object in your shot. Viewers can switch to thumbnails at any time.</p>
+        <button class="btn btn-sm design-btn" type="button" :disabled="!point.choices.length" @click="design"><icon name="target" />Design interaction</button>
         <p v-if="clip.subtitle_path && point.menuPosition === 'auto'" class="hint">Auto places the menu above the scene when captions are on.</p>
         <div v-for="(choice, index) in point.choices" :key="choice.key" class="choice-card" :class="{ 'is-focused': isFocused(choice), 'is-incomplete': choice.action === 'scene' && !choice.to }" :data-choice="choice.key">
             <div class="choice-top">
@@ -136,7 +147,7 @@ const ChoicePointEditor = {
                 <button class="icon-btn icon-btn-sm danger" type="button" title="Remove choice" aria-label="Remove choice" @click="removeChoice(clip, point, choice)"><icon name="trash" /></button>
             </div>
             <div class="choice-target">
-                <img v-if="targetClip(choice)?.thumbnail" class="target-thumb" :src="targetClip(choice).thumbnail" alt="">
+                <img v-if="choice.image || targetClip(choice)?.thumbnail" class="target-thumb" :src="choice.image || targetClip(choice).thumbnail" alt="">
                 <span v-else>Goes to</span>
                 <select class="select select-sm" :value="targetValue(choice)" @change="setTarget(choice, $event.target.value)" :aria-label="'Where choice ' + (index + 1) + ' goes'">
                     <option value="">Pick a scene…</option>
@@ -145,6 +156,10 @@ const ChoicePointEditor = {
                     <option v-if="!isEnd" value="__dismiss">Keep watching this scene</option>
                 </select>
             </div>
+            <p class="hint" v-if="choice.to && (choice.entryTime || choice.previewStart || choice.previewEnd)">
+                <span v-if="choice.entryTime">Starts at {{ fmtPrecise(choice.entryTime) }}. </span>
+                <span v-if="choice.previewStart || choice.previewEnd">Preview {{ fmtPrecise(choice.previewStart) }} – {{ fmtPrecise(choice.previewEnd ?? targetClip(choice)?.duration) }}.</span>
+            </p>
             <div class="choice-options">
                 <label v-if="choice.action === 'scene'" class="check" title="After that scene (and anything it continues into) finishes, the movie comes back here"><input type="checkbox" v-model="choice.returnHere" @change="save">Come back here afterwards</label>
                 <label v-if="point.timeLimit > 0" class="check"><input type="radio" :name="'default-' + point.id" :checked="choice.isDefault" @click="setDefault(choice)">Pick if time runs out</label>
