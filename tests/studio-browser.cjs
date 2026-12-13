@@ -661,14 +661,26 @@ test('design hotspots, set independent thumbnails and teaser ranges, switch layo
     const choice = button(player, gate.label);
     const marker = choice.locator('.mp-pin');
     await marker.waitFor();
-    await button(player, 'Show list').click();
+    const showList = button(player, 'Show list');
+    // Measure in the click event. Playwright's hover waits for stability and
+    // can otherwise miss the menu sliding out from underneath the pointer.
+    await showList.evaluate(toggle => {
+        toggle.addEventListener('click', () => {
+            const box = toggle.closest('.mp-choices').getBoundingClientRect();
+            toggle.dataset.centerOffset = String(box.x + box.width / 2 - window.innerWidth / 2);
+        }, { once: true });
+    });
+    await showList.click();
+    const showPins = button(player, 'Show hotspots');
+    const offset = await showPins.getAttribute('data-center-offset');
+    assert.ok(offset !== null && Math.abs(Number(offset)) < 1, 'Thumbnail list should open centered immediately');
     assert.equal(await choice.locator('img').getAttribute('src'), gate.thumbnail);
     await choice.hover();
     const preview = choice.locator('.mp-thumb-video');
     await player.locator('.is-previewing').waitFor();
     await page.waitForTimeout(900);
     assert.ok(await preview.evaluate(v => !v.paused && v.currentTime >= 1 && v.currentTime <= 1.7));
-    await button(player, 'Show hotspots').click();
+    await showPins.click();
     assert.equal(await preview.count(), 0);
     assert.equal(await player.locator('.mp-timer-text').textContent(), time);
     await page.setViewportSize({ width: 390, height: 844 });

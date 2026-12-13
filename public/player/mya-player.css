@@ -673,6 +673,9 @@ html.mya-player-page body { height: 100dvh; }
 /* Interactive pins sit on the video itself. The film stays centered while
    markers are visible, including in portrait and fullscreen layouts. */
 .mp-pin { display: none; }
+/* Layout changes also change the positioning origin. Sliding from the old
+   transform would move the thumbnails out from under a hovering pointer. */
+.mp-choices[data-style="hotspots"] { transition-property: opacity; }
 .mya-player.mp-pinned .mp-video { object-position: center; transition-property: opacity; }
 .mya-player .mp-choices.is-pinned {
     inset: 0;
@@ -682,7 +685,6 @@ html.mya-player-page body { height: 100dvh; }
     pointer-events: none;
     justify-content: flex-end;
     padding: 0 10px max(2%, env(safe-area-inset-bottom));
-    transition-property: opacity;
 }
 .mp-pinned.mp-menu-top .mp-choices.is-pinned { justify-content: flex-start; padding-top: min(12vh, 70px); }
 .is-pinned .mp-choice-list {
