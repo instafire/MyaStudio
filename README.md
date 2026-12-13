@@ -18,7 +18,7 @@ Upload your videos, cut them into scenes, connect the scenes with choices, previ
 - **Sequence editing.** Split, trim and reorder shots from several videos. Use the waveform, frame stepping, markers and shot detection to find cuts. Change framing, color, sound or speed per shot. Preview the assembled edit with fades or dissolves.
 - **Timed captions.** Write captions against the playhead, edit cue times, download WebVTT or import an SRT or VTT file.
 - **Drag to connect.** Drag from a choice's dot to another scene. Every scene ends one of three ways: **Choices**, **Continue** to another scene, or an **Ending** with a name.
-- **Netflix-style choices.** Optional question, a countdown bar, a default pick when time runs out, shuffle, and pause-while-choosing. Moments during a scene can offer quick detours that come back ("Come back here afterwards") or a "Keep watching" option.
+- **On-screen choices.** Centered text, an optional question, a countdown, a default pick when time runs out, shuffle, and pause-while-choosing. Moments during a scene can offer quick detours that come back ("Come back here afterwards") or a "Keep watching" option.
 - **Remember & unlock.** Choices can set a flag (`has_key`) and later choices can appear only if it's set, or not set (`!has_key`).
 - **Live story check.** Dead ends, choices that go nowhere, unreachable scenes, endless loops and flags that are never set are flagged as you work, with a "Show me" link to each one.
 - **Test a decision.** Select a scene and use **Test choice** to jump directly to a decision with fresh flags. Use **Paths** to jump in with earlier answers, flags and detours in place.
@@ -49,19 +49,20 @@ On Windows you can also run `.\start-mya-studio.ps1 -Detach`.
 
 Choose **Play sample** for *Last Signal*. Seven years after your sister vanishes, you pick up a signal from her ship. Two decisions on each route lead to four endings. The seven animated clips include an original stereo score and on-screen narration. **Edit a copy** adds independent sources and a connected story map to your library. The shorter *The Two Doors* sample is also available from the movie picker.
 
-![A muted hover preview in Last Signal with a short caption below each destination](docs/screenshots/decision.png)
+![Centered choices on a transparent background in Last Signal](docs/screenshots/decision.png)
 
 ### Design a decision
 
 In a scene's **Choices** panel or a moment during the scene, set **Menu style** and **Position** under the question. Use **Test choice** to jump to the decision.
 
-- **Video thumbnails** is the default. Each card shows the destination clip with your choice text underneath. Keep this description short. Hover or use the arrow keys to preview a clip silently. Move away to stop it, or select the card to start that branch from the beginning.
+- **Text only** is the default. The question and answers are centered directly over the footage. The menu has no background, blur, icons or thumbnails. Hover or use the arrow keys to underline an option. The accent color marks the automatic answer when a countdown is set.
+- Choose **Video thumbnails** to show a preview of each destination. Each card shows the destination clip with your choice text underneath. Keep this description short. Hover or use the arrow keys to preview a clip silently. Move away to stop it, or select the card to start that branch from the beginning.
 - On touchscreens or with reduced motion enabled, use the small play button to preview. Tap the rest of the card to choose. The countdown continues during previews unless you pause it.
-- Choose **Still thumbnails** for a fixed poster or **Minimal text** to keep the next scene hidden. Choices that end the story or continue the current scene have no separate clip to preview.
+- Choose **Still thumbnails** for a fixed poster. Choices that end the story or continue the current scene have no separate clip to preview.
 - **Auto** puts the menu at the bottom and moves it to the top when captions are enabled on a subtitled scene. Use **Top** or **Bottom** to keep a particular area clear.
-- The clock marks the answer selected on timeout. Click the countdown to pause or resume. Number keys select an answer, and arrow keys move focus.
+- Click the countdown to pause or resume. Number keys select an answer. Press Enter to choose the focused answer.
 
-The shared player applies these settings in previews and new exports. Republish an existing movie to include the updated player in its ZIP.
+Previews and new exports use **Text only** for decisions saved with the old default style. To keep hover previews, select **Video thumbnails** on those decisions. Republish an existing movie to include the updated player in its ZIP.
 
 ## 🎬 Making a movie
 
@@ -186,7 +187,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, muted hover and touch previews, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
+The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, transparent text choices, optional hover and touch previews, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
 The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 

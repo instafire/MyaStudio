@@ -139,7 +139,7 @@
         const timerFill = h('span', { class: 'mp-timer-fill' });
         const timerEl = h('div', { class: 'mp-timer', hidden: true, role: 'timer' }, [timerFill]);
         const timerText = h('span', { class: 'mp-timer-text', hidden: true, text: '' });
-        const timerIcon = h('span', { class: 'mp-timer-icon', html: ICONS.pause });
+        const timerIcon = h('span', { class: 'mp-timer-icon', 'aria-hidden': 'true' });
         const timerButton = h('button', {
             type: 'button', class: 'mp-timer-button', hidden: true, on: { click: togglePlay }
         }, [timerIcon, timerText]);
@@ -705,12 +705,6 @@
                 : null;
             const isDefault = item === automatic;
             const label = item.label || target?.name || (item.action === 'end' ? 'End movie' : 'Continue');
-            const key = numbered && index < 9 ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null;
-            const caption = h('span', { class: 'mp-choice-label' }, [
-                h('span', { text: label }),
-                visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null
-            ]);
-            const icon = h('span', { class: 'mp-choice-icon', html: isDefault ? ICONS.clock : ICONS.arrow });
             const button = h('button', {
                 class: 'mp-choice' + (isDefault ? ' is-default' : ''), type: 'button',
                 'aria-label': label + (visited ? ' (already watched)' : ''),
@@ -719,11 +713,15 @@
                 on: { click: () => pick(item, false) }
             });
             if (style === 'minimal') {
-                if (key) button.appendChild(key);
-                if (item.image && item.image !== target?.poster) choiceArtwork(button, item.image);
-                button.append(caption, icon);
+                button.appendChild(h('span', { class: 'mp-choice-label', text: label }));
                 return { card: button, button };
             }
+            const key = numbered && index < 9 ? h('span', { class: 'mp-choice-key', 'aria-hidden': 'true', text: String(index + 1) }) : null;
+            const caption = h('span', { class: 'mp-choice-label' }, [
+                h('span', { text: label }),
+                visited ? h('span', { class: 'mp-choice-visited', 'aria-hidden': 'true', text: '✓ Seen' }) : null
+            ]);
+            const icon = h('span', { class: 'mp-choice-icon', html: isDefault ? ICONS.clock : ICONS.arrow });
             const card = h('div', { class: 'mp-option' }, [button]);
             const frame = h('span', { class: 'mp-thumb', 'aria-hidden': 'true' }, [
                 h('span', { class: 'mp-thumb-fallback', html: item.action === 'end' ? ICONS.end : ICONS.play }),
@@ -732,7 +730,7 @@
             choiceArtwork(frame, item.image || target?.poster, target);
             button.appendChild(frame);
             button.appendChild(h('span', { class: 'mp-thumb-caption' }, [caption, icon]));
-            if (style === 'glass' && target?.src) enableChoicePreview(card, button, frame, target, label);
+            if (style === 'video' && target?.src) enableChoicePreview(card, button, frame, target, label);
             return { card, button };
         }
 
@@ -796,7 +794,11 @@
             const label = pausedByUser ? 'Resume countdown' : 'Pause countdown';
             timerButton.setAttribute('aria-label', label);
             timerButton.title = label;
-            timerIcon.innerHTML = pausedByUser ? ICONS.play : ICONS.pause;
+            if (choicesEl.dataset.style === 'minimal') {
+                timerIcon.textContent = pausedByUser ? 'Resume' : 'Pause';
+            } else {
+                timerIcon.innerHTML = pausedByUser ? ICONS.play : ICONS.pause;
+            }
         }
 
         function updateTimer() {

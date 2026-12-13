@@ -134,6 +134,8 @@ test('retry a failed edit, preview from the decision, publish, resume a pending 
     await page.goto(url);
     await button(page, 'Play').click();
     await button(page, 'Take the red path').waitFor();
+    assert.equal(await page.locator('.mp-choices.is-open').getAttribute('data-style'), 'minimal');
+    assert.equal(await page.locator('.mp-scrim').isVisible(), false);
     await page.reload();
     await button(page, 'Resume').click();
     await button(page, 'Take the red path').waitFor({ timeout: 3000 });
@@ -373,14 +375,53 @@ test('recover from unsupported footage, restore a draft and start from a saved c
     await page.locator('.node').getByText('Start', { exact: true }).waitFor();
 });
 
-test('hover previews only the chosen destination, without advancing the story', async t => {
+test('text-only choices are centered and stay transparent through hover and keyboard focus', async t => {
     const page = await studio(t);
     await button(page, 'Play sample').click();
+    const player = page.frameLocator('iframe');
+    await player.locator('.mp-video.is-active').first().evaluate(video => { video.currentTime = 6.5; });
+    await button(player, 'Pause countdown').click();
+    const menu = player.locator('.mp-choices.is-open');
+    const gate = button(player, 'Fly through the gate');
+    const radio = button(player, 'Call Mara back');
+    const checkText = async () => {
+        assert.equal(await menu.getAttribute('data-style'), 'minimal');
+        assert.equal(await menu.locator('img, video, svg, canvas, .mp-choice-key, .mp-preview-toggle').count(), 0);
+        assert.equal(await player.locator('.mp-scrim').isVisible(), false);
+        assert.equal(await menu.locator('.mp-timer').isVisible(), false);
+        assert.ok(await menu.evaluate(node => [node, ...node.querySelectorAll('.mp-choice-list, button, .mp-prompt')].every(el => {
+            const css = getComputedStyle(el);
+            return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.backgroundImage === 'none' &&
+                css.backdropFilter === 'none' && css.boxShadow === 'none' && css.borderTopWidth === '0px' &&
+                (!el.matches('button, .mp-prompt') || css.textAlign === 'center');
+        })));
+        const a = await gate.boundingBox(), b = await radio.boundingBox();
+        assert.ok(Math.abs(a.x + b.x + b.width - page.viewportSize().width) < 2);
+    };
+    await gate.hover();
+    await checkText();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await checkText();
+    await page.keyboard.press('Enter');
+    await player.locator('.mp-video.is-active[src$="echo.mp4"]').waitFor();
+});
+
+test('opt-in video thumbnails preview on hover, focus and tap without advancing the story', async t => {
+    const page = await studio(t, 1366, 820, true);
+    await button(page, 'Edit a copy').click();
+    await page.locator('.node-head').first().click();
+    const style = page.getByLabel('Menu style', { exact: true });
+    assert.equal(await style.inputValue(), 'minimal');
+    await style.selectOption('video');
+    await button(page, 'Test choice').click();
+    const id = page.url().split('/').pop();
+    const { clips } = await (await page.request.get(base + '/api/studio/' + id)).json();
+    const src = name => clips.find(clip => clip.name === name).filepath;
     const player = page.frameLocator('iframe');
     const gate = button(player, 'Fly through the gate');
     const radio = button(player, 'Call Mara back');
     const current = player.locator('.mp-video.is-active').first();
-    await current.evaluate(video => { video.currentTime = 6.5; });
     await button(player, 'Pause countdown').click();
     const sourceTime = await current.evaluate(video => video.currentTime);
     const preview = player.locator('.mp-thumb-video');
@@ -393,20 +434,26 @@ test('hover previews only the chosen destination, without advancing the story', 
     await player.locator('.mp-option.is-previewing').waitFor();
     await page.waitForTimeout(300);
     assert.ok(await preview.evaluate(video => video.muted && video.playsInline && !video.paused && video.currentTime > 0));
-    assert.match(await preview.getAttribute('src'), /breach\.mp4$/);
+    assert.equal(await preview.getAttribute('src'), src('Through the Gate'));
     await radio.hover();
     await radio.locator('.mp-thumb-video').waitFor();
     assert.equal(await preview.count(), 1);
-    assert.match(await preview.getAttribute('src'), /echo\.mp4$/);
+    assert.equal(await preview.getAttribute('src'), src('Radio Echo'));
     assert.equal(await current.evaluate(video => video.currentTime), sourceTime);
-    assert.match(await current.getAttribute('src'), /signal\.mp4$/);
+    assert.equal(await current.getAttribute('src'), src('The Call'));
     await page.mouse.move(0, 0);
+    await preview.waitFor({ state: 'detached' });
+    const toggle = button(player, 'Preview Call Mara back');
+    await toggle.tap();
+    await player.locator('.is-previewing video').waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    await toggle.tap();
     await preview.waitFor({ state: 'detached' });
     await page.keyboard.press('ArrowRight');
     await gate.locator('.mp-thumb-video').waitFor();
     await page.keyboard.press('Enter');
     await preview.waitFor({ state: 'detached' });
-    await player.locator('.mp-video.is-active[src$="breach.mp4"]').waitFor();
+    await player.locator('.mp-video.is-active[src="' + src('Through the Gate') + '"]').waitFor();
     assert.equal(await player.locator('.mp-choices.is-open').count(), 0);
 });
 
@@ -419,21 +466,19 @@ test('Last Signal keeps the shot visible, pauses the timer and supports keyboard
     await button(player, 'Call Mara back').waitFor();
     await button(player, 'Pause countdown').click();
     const time = await player.locator('.mp-timer-text').textContent();
-    assert.equal(await menu.locator('.mp-thumb img').count(), 2);
+    assert.equal(await menu.locator('img, video, svg, .mp-option').count(), 0);
     assert.ok((await menu.boundingBox()).y > 844 / 2 + 390 * 9 / 32);
-    const preview = button(player, 'Preview Call Mara back');
-    await preview.tap();
-    await menu.locator('.is-previewing video').waitFor();
+    for (const option of await menu.locator('.mp-choice').all()) {
+        const box = await option.boundingBox();
+        assert.ok(box.height >= 44 && Math.abs(box.x + box.width / 2 - 195) < 1);
+    }
     await page.waitForTimeout(1150);
     assert.equal(await player.locator('.mp-timer-text').textContent(), time);
-    assert.equal(await preview.getAttribute('aria-pressed'), 'true');
-    await preview.tap();
-    await menu.locator('video').waitFor({ state: 'detached' });
     await button(player, 'Resume countdown').click();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.keyboard.press('2');
     await button(player, 'Wait for me').waitFor();
-    assert.equal(await menu.getAttribute('data-style'), 'glass');
+    assert.equal(await menu.getAttribute('data-style'), 'minimal');
     assert.equal(await player.locator('.mya-player').evaluate(el => el.scrollTop), 0);
     await button(player, 'Wait for me').click();
     await player.getByRole('heading', { name: 'Beyond Time' }).waitFor({ timeout: 15000 });

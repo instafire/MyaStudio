@@ -25,7 +25,7 @@
  *     choicePoints: [{
  *       id, sceneId, time,               // when the choices appear (seconds)
  *       prompt,                          // optional question shown above the choices
- *       menuStyle, menuPosition,        // glass | minimal | posters, auto | top | bottom
+ *       menuStyle, menuPosition,        // minimal | video | posters, auto | top | bottom
  *       timeLimit,                       // countdown in seconds, 0 = wait
  *       shuffle, pause,                  // shuffle order / pause video while choosing
  *       choices: [{
@@ -152,7 +152,9 @@
 
     function normalizeMenu(menuStyle, menuPosition) {
         return {
-            menuStyle: ['minimal', 'posters'].includes(menuStyle) ? menuStyle : 'glass',
+            // Legacy 'glass' was the automatic style for every saved decision.
+            // The explicit video option is now opt-in, including on older movies.
+            menuStyle: ['video', 'posters'].includes(menuStyle) ? menuStyle : 'minimal',
             menuPosition: ['top', 'bottom'].includes(menuPosition) ? menuPosition : 'auto'
         };
     }

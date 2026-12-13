@@ -446,26 +446,68 @@ html.mya-player-page body { height: 100dvh; }
 .mp-timer-icon { display: flex; color: var(--mp-highlight); }
 .mp-timer-icon svg { width: 16px; height: 16px; }
 .mp-timer-text { font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
-/* Optional looks keep the same hit areas, focus order and keyboard commands. */
-.mp-choices[data-style=minimal] .mp-choice {
-    border: none;
-    border-block-end: 2px solid #e4edff80;
-    background: linear-gradient(0deg, #020916ca, #0209166b);
-    border-radius: 0;
-    box-shadow: none;
-    text-shadow: 0 1px 5px #000;
-    backdrop-filter: blur(5px);
-    -webkit-backdrop-filter: blur(5px);
+/* Text-only decisions leave the movie untouched. Put contrast on the
+   glyphs and keep generous, invisible tap targets around the labels. */
+.mp-choosing:has(.mp-choices[data-style=minimal]) .mp-scrim { display: none; }
+.mp-choices[data-style=minimal] {
+    --text-edge: 0 1px 2px #000, 0 1px 5px #000, 0 2px 13px #000c;
+    gap: clamp(2px, .65vh, 8px);
+    text-align: center;
+    bottom: max(4%, calc(env(safe-area-inset-bottom) + 10px));
 }
-.mp-choices[data-style=minimal] .mp-choice-key {
+.mp-choices[data-style=minimal] .mp-prompt {
+    text-shadow: var(--text-edge);
+    padding: 3px 6px;
+}
+.mp-choices[data-style=minimal] .mp-choice-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0 clamp(14px, 3vw, 42px);
+    padding: 0;
+}
+.mp-choices[data-style=minimal] :is(.mp-choice, .mp-timer-button) {
+    justify-content: center;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 8px 14px;
     border: 0;
+    border-radius: 0;
     background: transparent;
-    color: var(--mp-highlight);
-    width: auto;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    text-align: center;
+    text-wrap: balance;
+    text-shadow: var(--text-edge);
+    transition: color 140ms, opacity 180ms;
 }
-.mp-choices[data-style=minimal] .mp-choice:is(:hover, :focus-visible, .is-chosen) {
-    border-color: var(--mp-highlight);
-    background: linear-gradient(0deg, color-mix(in srgb, var(--mp-accent) 35%, #060e1bda), transparent);
+.mp-choices[data-style=minimal] .mp-choice {
+    font: 600 clamp(17px, 1.6vw, 23px)/1.3 var(--mp-font);
+    letter-spacing: -.02em;
+    transform: none;
+}
+.mp-choices[data-style=minimal] .mp-timer { display: none; }
+.mp-choices[data-style=minimal] .mp-countdown { margin: -4px 0 0; }
+.mp-choices[data-style=minimal] .mp-timer-button { flex-direction: row-reverse; gap: 12px; }
+.mp-choices[data-style=minimal] .mp-timer-icon { font-size: 13px; font-weight: 600; }
+.mp-choices[data-style=minimal] .mp-choice.is-default { color: var(--mp-highlight); }
+.mp-choices[data-style=minimal] :is(.mp-choice, .mp-timer-button):is(:hover, :focus-visible, .is-chosen),
+.mp-choices[data-style=minimal].is-guided .mp-choice.is-default {
+    color: #fff;
+    outline: none;
+    text-decoration: underline;
+    text-decoration-thickness: .09em;
+    text-underline-offset: .22em;
+}
+@media (max-width: 600px) {
+    .mp-choices[data-style=minimal] .mp-choice { flex: 0 0 100%; }
+}
+@media (max-height: 460px) {
+    .mp-choices[data-style=minimal] { gap: 0; bottom: max(1%, env(safe-area-inset-bottom)); }
+    .mp-choices[data-style=minimal] .mp-choice { font-size: 16px; }
+    .mp-choices[data-style=minimal] .mp-timer-button { min-height: 34px; }
 }
 /* A small, wide frame leaves the centre of the movie visible. The frame
    stays the same size while the poster loads and the preview starts. */

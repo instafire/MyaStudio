@@ -148,14 +148,14 @@ test('Last Signal has four playable routes with a distinct ending on each one', 
     assert.deepEqual([...endings], ['Seven More Years', 'A Perfect Landing', 'The Lost Years', 'Beyond Time']);
 });
 
-test('old or unrecognized menu settings normalize to glass with automatic placement', () => {
+test('old or unrecognized menu settings normalize to text with automatic placement', () => {
     const movie = sampleMovie();
     for (const edge of movie.edges) {
-        edge.menu_style = 'unknown';
+        edge.menu_style = edge.from_id === movie.project.start_clip_id ? 'glass' : 'unknown';
         edge.menu_position = 'left';
     }
     for (const point of buildStory(movie).choicePoints) {
-        assert.equal(point.menuStyle, 'glass');
+        assert.equal(point.menuStyle, 'minimal');
         assert.equal(point.menuPosition, 'auto');
     }
 });
