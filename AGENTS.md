@@ -71,13 +71,12 @@ Git history is not available in this workspace, so no repository-specific commit
 
 - `chaty.eu.cc` is served through a Cloudflare Tunnel on the free plan, and
   Cloudflare's edge rejects any single request body over 100MB with a 413 —
-  before it ever reaches the app. The multer cap in `server.js` is 800MB, so
-  every "big video upload fails" report below 800MB is the edge, not the app.
-- Fix: files over 90MB are split client-side into 5MB chunks
-  (`uploadFileSmart` in `public/index.html`), POSTed to `/api/upload/chunk`,
-  reassembled by `/api/upload/complete`, then run through the same
-  `finalizeUploadedMedia` post-processing (probe, thumbnail, DB rows) as a
-  single-shot upload. Same 800MB ceiling, same audio/video routing.
+  before it ever reaches the app.
+- Both editors use `public/studio/api.js` and the shared limits in
+  `public/studio/upload-policy.js`. Each file can be up to 5 GB.
+  Files over 90 MiB use `/api/upload/status`, 5 MiB pieces sent to
+  `/api/upload/chunk`, then `/api/upload/complete`. Both paths use
+  `finalizeUploadedMedia` for probing, thumbnails and database rows.
 - Any NEW upload endpoint must go through the chunked path (or stay under
   ~90MB per request) or it will 413 on the tunnel. Stale `.part` files in
   `uploads/chunks/` are swept after 24h.

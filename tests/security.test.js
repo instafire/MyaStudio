@@ -352,10 +352,12 @@ test('project duplicate nulls references that do not survive the copy', () => {
 test('subtitle upload updates the database before removing old captions', () => {
     const body = sliceBetween(server, "app.post('/api/clip/subtitle'", "app.post('/api/clip/subtitle/delete'");
     const updateAt = body.indexOf('UPDATE clips SET subtitle_path = ?');
-    const removeAt = body.indexOf('resolvePublicPath(path.join(__dirname, \'public\'), previousPath)');
+    const removeAt = body.indexOf('removePublicAssetIfUnused(previousPath)');
     assert.ok(updateAt !== -1 && removeAt !== -1 && updateAt < removeAt,
         'old subtitle file must only be removed after the database points at the new one');
-    assert.match(body, /stillReferenced/);
+    const cleanup = sliceBetween(server, 'async function removePublicAssetIfUnused(', 'async function removeUnusedPublicAssets(');
+    assert.match(cleanup, /subtitle_path = \?/);
+    assert.match(cleanup, /usage\.total[\s\S]+return;[\s\S]+fs\.unlink/);
     assert.match(body, /committed = true/);
     assert.match(body, /if \(req\.file && !committed\)/);
 });
@@ -363,21 +365,25 @@ test('subtitle upload updates the database before removing old captions', () => 
 test('subtitle delete clears the database reference before removing the file', () => {
     const body = sliceBetween(server, "app.post('/api/clip/subtitle/delete'", "app.get('/api/story'");
     const updateAt = body.indexOf('UPDATE clips SET subtitle_path = NULL');
-    const removeAt = body.indexOf('resolvePublicPath(path.join(__dirname, \'public\'), previousPath)');
+    const removeAt = body.indexOf('removePublicAssetIfUnused(previousPath)');
     assert.ok(updateAt !== -1 && removeAt !== -1 && updateAt < removeAt,
         'subtitle file must only be removed after the database reference is cleared');
-    assert.match(body, /stillReferenced/);
+    const cleanup = sliceBetween(server, 'async function removePublicAssetIfUnused(', 'async function removeUnusedPublicAssets(');
+    assert.match(cleanup, /subtitle_path = \?/);
+    assert.match(cleanup, /usage\.total[\s\S]+return;[\s\S]+fs\.unlink/);
 });
 
 test('error paths sanitize unexpected server errors', () => {
-    const handler = sliceBetween(server, 'app.use((err, req, res, next) => {', 'const server = app.listen');
+    const handler = sliceBetween(server, 'function handleRequestError(err, req, res, next) {', 'const server = app.listen');
+    assert.ok(handler.includes('app.use(handleRequestError);'));
+    assert.ok(handler.includes('feedApp.use(handleRequestError);'));
     assert.match(handler, /statusCode >= 500 \? 'Server error'/);
     assert.doesNotMatch(handler, /error: err\.message/);
     const send = sliceBetween(server, 'function sendApiError(', 'function normalizeFilter');
-    // 5xx is still sanitized by default; only errors explicitly flagged
-    // safeToShow keep their message — and the only producer of that flag
-    // is runFfmpeg, whose detail is sanitized at the source (Nov 27, 2026).
+    // Only runFfmpeg can expose sanitized diagnostics. Storage failures
+    // must use a fixed message, independent of the filesystem error.
     assert.match(send, /statusCode >= 500 && !\(err && err\.safeToShow\)\) \? fallback/);
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../lib/chunk-uploads.js'), 'utf8'), /safeToShow/);
     assert.equal(server.match(/safeToShow = true/g).length, 1, 'only runFfmpeg may flag an error safe to show');
 });
 

@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/story-core.test.js tests/published-player.test.js tests/movie-agent.test.js tests/choice-timer.test.js tests/bugfix-guards.test.js tests/security.test.js tests/seo-landing.test.js tests/preview-timeout.test.js tests/zip.test.js tests/api.test.js tests/fixes-nov27.test.js"
+    "test:browser": "node --test tests/studio-browser.cjs",
+    "test": "node --test tests/story-core.test.js tests/published-player.test.js tests/movie-agent.test.js tests/choice-timer.test.js tests/bugfix-guards.test.js tests/security.test.js tests/seo-landing.test.js tests/preview-timeout.test.js tests/zip.test.js tests/api.test.js tests/fixes-nov27.test.js tests/studio.test.js tests/paths.test.js"
   },
   "keywords": [
     "interactive-video",
@@ -32,6 +33,12 @@
     "uuid": "^13.0.2"
   },
   "engines": {
-    "node": ">=18.17"
+    "node": ">=22.9"
+  },
+  "overrides": {
+    "tar": "8.1.7"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
   }
 }

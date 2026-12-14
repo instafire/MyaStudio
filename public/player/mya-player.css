@@ -1,7 +1,22 @@
 /* MyaStudio interactive movie player.
  * Shared by the studio preview and every published movie. */
 
+@font-face {
+    font-family: Inter;
+    src: url("../studio/fonts/inter.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Space Grotesk";
+    src: url("../studio/fonts/space-grotesk.woff2") format("woff2");
+    font-weight: 300 700;
+    font-display: swap;
+}
+
 .mya-player {
+    --mp-highlight: #b3e7ff;
+    --mp-highlight: color-mix(in srgb, var(--mp-accent) 50%, white);
     --mp-accent: #3b82f6;
     --mp-text: #f5f7fb;
     --mp-muted: rgba(245, 247, 251, 0.68);
@@ -14,6 +29,7 @@
     height: 100%;
     min-height: 240px;
     overflow: hidden;
+    overflow: clip;
     background: #000;
     color: var(--mp-text);
     font-family: var(--mp-font);
@@ -37,7 +53,15 @@ html.mya-player-page, html.mya-player-page body {
 html.mya-player-page body { height: 100dvh; }
 
 /* --- Video stage ------------------------------------------------------- */
-.mp-stage { position: absolute; inset: 0; background: #000; }
+.mp-stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.mp-ambient {
+    position: absolute;
+    inset: -8%;
+    background-size: cover;
+    background-position: center;
+    opacity: .54;
+    filter: blur(44px) saturate(140%);
+}
 .mp-video {
     position: absolute;
     inset: 0;
@@ -48,7 +72,7 @@ html.mya-player-page body { height: 100dvh; }
     opacity: 0;
     z-index: 1;
     pointer-events: none;
-    transition: opacity 180ms ease;
+    transition: opacity 180ms ease, object-position 260ms ease;
 }
 .mp-video.is-active { opacity: 1; z-index: 2; }
 .mp-video.is-entering { z-index: 3; }
@@ -71,11 +95,8 @@ html.mya-player-page body { height: 100dvh; }
     opacity: 0;
     transition: opacity 240ms ease;
 }
-.mya-player.mp-controls-visible .mp-scrim,
-.mya-player.mp-choosing .mp-scrim { opacity: 1; }
-.mya-player.mp-choosing .mp-scrim {
-    background: linear-gradient(0deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.35) 38%, rgba(0, 0, 0, 0) 62%);
-}
+.mya-player.mp-controls-visible .mp-scrim { opacity: 1; }
+.mya-player.mp-choosing .mp-scrim { display: none; }
 
 /* Clicking the picture toggles play/pause. */
 .mp-hit {
@@ -107,6 +128,7 @@ html.mya-player-page body { height: 100dvh; }
 }
 .mya-player.mp-controls-visible .mp-top,
 .mya-player.mp-preview .mp-top { opacity: 1; transform: none; }
+.mya-player.mp-preview .mp-top { z-index: 45; }
 .mp-top > * { pointer-events: auto; }
 .mp-title-block { min-width: 0; }
 .mp-title {
@@ -132,18 +154,16 @@ html.mya-player-page body { height: 100dvh; }
 .mp-badge {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 11px;
+    gap: 7px;
+    height: 30px;
+    padding: 0 12px;
     border-radius: 999px;
-    border: 1px solid rgba(251, 191, 36, 0.45);
-    background: rgba(251, 191, 36, 0.14);
-    color: #fcd34d;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    background: #070d18a8;
+    color: #e6edf9;
+    font-size: 12px;
+    font-weight: 550;
 }
+.mp-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mp-highlight); }
 .mp-flags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 40vw; }
 .mp-flag {
     height: 24px;
@@ -213,6 +233,7 @@ html.mya-player-page body { height: 100dvh; }
     transition: opacity 220ms ease, transform 220ms ease;
     pointer-events: none;
 }
+.mp-controls[inert] { visibility: hidden; }
 .mya-player.mp-controls-visible:not(.mp-choosing) .mp-controls { opacity: 1; transform: none; pointer-events: auto; }
 .mp-progress {
     position: relative;
@@ -277,116 +298,162 @@ html.mya-player-page body { height: 100dvh; }
 }
 .mp-volume:hover input, .mp-volume:focus-within input { width: 86px; opacity: 1; margin-right: 6px; }
 
-/* --- Choices ---------------------------------------------------------------- */
+/* --- Decisions ---------------------------------------------------------- */
 .mp-choices {
+    --text-edge: 0 1px 2px #000, 0 1px 5px #000, 0 2px 13px #000c;
+    --thumb-width: clamp(158px, 23vh, 202px);
+    --thumb-height: clamp(76px, 11vh, 104px);
     position: absolute;
-    left: 50%;
-    bottom: max(7%, calc(env(safe-area-inset-bottom) + 24px));
     z-index: 30;
-    width: min(1040px, calc(100% - 40px));
-    transform: translate(-50%, 16px);
+    left: 50%;
+    bottom: max(3%, calc(env(safe-area-inset-bottom) + 10px));
+    width: min(940px, 96%);
+    max-height: min(50%, calc(100% - 86px));
+    display: flex;
+    flex-direction: column;
+    gap: clamp(2px, .65vh, 8px);
+    text-align: center;
+    overflow-wrap: anywhere;
+    transform: translate(-50%, 14px);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 260ms ease, transform 260ms ease;
+    transition: opacity 260ms ease, transform 300ms cubic-bezier(.18,.82,.3,1);
 }
 .mp-choices.is-open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .mp-prompt {
-    margin: 0 0 14px;
-    text-align: center;
-    font-family: var(--mp-display);
-    font-size: clamp(16px, 2.3vw, 26px);
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75);
+    font: 600 clamp(21px, 2.15vw, 32px)/1.2 var(--mp-display);
+    letter-spacing: -.03em;
+    margin: 0;
+    padding: 3px 6px;
+    color: #fff;
+    text-wrap: balance;
+    text-shadow: var(--text-edge);
+    flex: none;
+    max-height: min(14vh, 3.6em);
+    overflow-y: auto;
 }
-.mp-prompt:empty { display: none; }
-.mp-timer {
-    position: relative;
-    height: 4px;
-    margin: 0 auto 6px;
-    width: min(620px, 80%);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
-    overflow: hidden;
-}
-.mp-timer[hidden] { display: none; }
-.mp-timer-text {
-    display: block;
-    margin: 0 auto 14px;
-    text-align: center;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    color: rgba(255, 255, 255, 0.85);
-    font-variant-numeric: tabular-nums;
-}
-.mp-timer-text[hidden] { display: none; }
-.mp-timer-fill {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: #fff;
-    transform-origin: center;
-    will-change: transform;
-}
+.mp-prompt:empty, .mp-countdown:not(:has(.mp-timer-button:not([hidden]))) { display: none; }
 .mp-choice-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0 clamp(14px, 3vw, 42px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.mp-choice-list:has(.mp-option) {
     display: grid;
-    grid-template-columns: repeat(var(--mp-count, 2), minmax(0, 1fr));
-    gap: clamp(10px, 1.6vw, 18px);
+    grid-template-columns: repeat(var(--mp-count), minmax(0, var(--thumb-width)));
+    grid-auto-rows: max-content;
+    padding: 5px;
+    gap: 10px clamp(14px, 2vw, 26px);
+}
+/* The picture is the only tile. Captions, the prompt and the timer sit
+   directly on the footage, with shadows on the letters for contrast. */
+.mp-choice, .mp-timer-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 8px 14px;
+    color: #fff;
+    border: 0;
+    background: transparent;
+    text-align: center;
+    text-wrap: balance;
+    text-shadow: var(--text-edge);
+    cursor: pointer;
+    transition: color 140ms, opacity 180ms;
 }
 .mp-choice {
-    position: relative;
-    min-height: clamp(56px, 8vh, 78px);
-    padding: 14px 22px;
-    border-radius: 10px;
-    border: 2px solid rgba(255, 255, 255, 0.82);
-    background: rgba(0, 0, 0, 0.52);
+    font: 600 clamp(17px, 1.6vw, 23px)/1.3 var(--mp-font);
+    letter-spacing: -.02em;
+}
+.mp-choice-label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mp-choice.is-default { color: var(--mp-highlight); }
+.mp-choices :is(.mp-choice, .mp-timer-button):is(:hover, :focus-visible, .is-chosen),
+.mp-choices.is-guided .mp-choice.is-default {
     color: #fff;
-    font-size: clamp(15px, 1.8vw, 21px);
-    font-weight: 700;
-    line-height: 1.2;
-    text-align: center;
-    cursor: pointer;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    transition: background 140ms ease, color 140ms ease, transform 160ms ease, opacity 220ms ease, border-color 140ms ease;
+    outline: none;
+    text-decoration: underline;
+    text-decoration-thickness: .09em;
+    text-underline-offset: .22em;
+}
+.mp-choices.has-chosen .mp-choice:not(.is-chosen) { opacity: .28; }
+.mp-countdown { display: flex; justify-content: center; margin-top: -4px; }
+.mp-timer-button { gap: 12px; font-size: 13px; font-weight: 550; }
+.mp-timer-action { color: var(--mp-highlight); }
+.mp-timer-text { font-variant-numeric: tabular-nums; }
+.mp-option { position: relative; min-width: 0; align-self: stretch; }
+.mp-option .mp-choice {
+    flex-direction: column;
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    padding: 0 0 4px;
+    gap: 9px;
+    font-size: clamp(15px, 1.25vw, 17px);
+}
+.mp-thumb {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: var(--thumb-height);
+    flex: none;
+    position: relative;
+    isolation: isolate;
     overflow: hidden;
-    overflow-wrap: anywhere;
+    border-radius: 9px;
+    outline: 1px solid #ffffff60;
+    outline-offset: -1px;
+    pointer-events: none;
 }
-.mp-choice:hover, .mp-choice:focus-visible { background: #fff; color: #050608; outline: none; transform: translateY(-2px); }
-.mp-choice-key {
+.mp-choice:is(:hover, :focus-visible, .is-chosen) .mp-thumb,
+.mp-option.is-previewing .mp-thumb, .is-guided .is-default .mp-thumb {
+    outline: 2px solid var(--mp-highlight);
+    outline-offset: 2px;
+}
+.mp-thumb-fallback { display: flex; color: var(--mp-highlight); }
+.mp-thumb-fallback svg { width: 28px; height: 28px; }
+.mp-thumb :is(img, video, canvas) {
     position: absolute;
-    top: 7px;
-    left: 9px;
-    font-size: 11px;
-    font-weight: 700;
-    opacity: 0.5;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #070c12;
+    object-fit: cover;
+    object-position: center 30%;
 }
-.mp-choice-visited {
+.mp-thumb :is(img, video, canvas).is-portrait { object-fit: contain; }
+.mp-thumb-video { z-index: 1; opacity: 0; transition: opacity 160ms ease; }
+.mp-option.is-previewing .mp-thumb-video { opacity: 1; }
+.mp-preview-toggle {
     position: absolute;
-    top: 7px;
-    right: 10px;
-    font-size: 11px;
-    font-weight: 700;
-    opacity: 0.6;
+    top: 6px;
+    right: 6px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid #ffffff60;
+    color: white;
+    background: #040a15c9;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
 }
-.mp-choice.is-default::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: 6px;
-    width: 18px;
-    height: 3px;
-    margin-left: -9px;
-    border-radius: 2px;
-    background: currentColor;
-    opacity: 0.55;
+.mp-preview-toggle svg { width: 19px; height: 19px; }
+.mp-preview-toggle[aria-pressed=true] { color: var(--mp-highlight); }
+.mp-choices.has-chosen .mp-preview-toggle { display: none; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .mp-preview-toggle { display: none; }
 }
-.mp-choice-card { padding: 0; display: flex; flex-direction: column; text-align: left; }
-.mp-choice-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #111; }
-.mp-choice-card span.mp-choice-label { padding: 12px 14px; text-align: center; }
-.mp-choices.has-chosen .mp-choice { opacity: 0.22; transform: scale(0.98); }
-.mp-choices.has-chosen .mp-choice.is-chosen { opacity: 1; background: #fff; color: #050608; transform: scale(1.03); }
+/* Native subtitles generally occupy the lower third. Reserve it for them. */
+.mp-choosing.mp-menu-top .mp-choices { top: max(76px, 10%); bottom: auto; }
 
 /* --- Overlays (start, end, tap, error) -------------------------------------- */
 .mp-layer {
@@ -398,7 +465,10 @@ html.mya-player-page body { height: 100dvh; }
     justify-content: center;
     padding: 28px;
 }
-.mp-layer.is-open { display: flex; }
+.mp-layer.is-open { display: flex; overflow-y: auto; }
+.mp-preview .mp-layer:not(.mp-tap) { padding-top: 80px; }
+.mp-layer > div { overflow-wrap: anywhere; margin-block: auto; }
+.mp-end .mp-actions { justify-content: center; }
 .mp-start, .mp-end {
     background-color: #000;
     background-size: cover;
@@ -412,7 +482,7 @@ html.mya-player-page body { height: 100dvh; }
         linear-gradient(90deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.66) 46%, rgba(0, 0, 0, 0.25) 100%),
         linear-gradient(0deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0) 45%);
 }
-.mp-end::before { background: rgba(0, 0, 0, 0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.mp-end::before { background: radial-gradient(ellipse at center, #060a15f0, #020710c4 62%, #04091780); }
 .mp-start-inner, .mp-end-inner { position: relative; width: min(1100px, 100%); }
 .mp-start-inner { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
 .mp-eyebrow {
@@ -420,7 +490,7 @@ html.mya-player-page body { height: 100dvh; }
     font-weight: 800;
     letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: var(--mp-accent);
+    color: var(--mp-highlight);
 }
 .mp-start h1, .mp-end h2 {
     margin: 0;
@@ -471,7 +541,7 @@ html.mya-player-page body { height: 100dvh; }
 }
 .mp-journey li {
     display: grid;
-    grid-template-columns: 24px 1fr;
+    grid-template-columns: 24px minmax(0, 1fr);
     gap: 10px;
     align-items: baseline;
     padding: 9px 12px;
@@ -482,7 +552,7 @@ html.mya-player-page body { height: 100dvh; }
 }
 .mp-journey b { font-weight: 700; }
 .mp-journey small { color: var(--mp-muted); }
-.mp-journey-num { font-size: 12px; font-weight: 800; color: var(--mp-accent); }
+.mp-journey-num { font-size: 12px; font-weight: 800; color: var(--mp-highlight); }
 
 .mp-tap { background: rgba(0, 0, 0, 0.35); cursor: pointer; border: 0; padding: 0; color: #fff; width: 100%; height: 100%; }
 .mp-big-play {
@@ -551,20 +621,130 @@ html.mya-player-page body { height: 100dvh; }
 }
 
 @media (max-width: 720px) {
-    .mp-choice-list { grid-template-columns: 1fr; }
-    .mp-choices { bottom: max(4%, calc(env(safe-area-inset-bottom) + 16px)); }
-    .mp-choice { min-height: 52px; padding: 12px 16px; }
-    .mp-choice-key { display: none; }
     .mp-now, .mp-volume input { display: none; }
-    .mp-start::before { background: linear-gradient(0deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.35) 100%); }
+    .mp-start::before { background: linear-gradient(0deg, #050911 0%, #050911d9 43%, #05091111 85%); }
     .mp-start { align-items: flex-end; }
+    .mp-start .mp-start-inner { margin-bottom: 6vh; }
     .mp-icon-btn { width: 38px; height: 38px; }
+    .mp-top { padding: max(14px, env(safe-area-inset-top)) 14px 0; gap: 8px; }
+    .mp-top-actions { gap: 4px; }
+    .mp-scene-name { font-size: 12px; }
+    .mp-badge { display: none; }
+    .mp-layer { padding-inline: 18px; }
+    .mp-end-inner { gap: 12px; }
+    .mp-end .mp-actions { gap: 8px; }
+    .mp-btn { min-height: 46px; padding: 0 16px; font-size: 14px; }
+    .mp-choices { --thumb-height: clamp(65px, 19vw, 94px); }
+    .mp-choice-list:has(.mp-option) { grid-template-columns: repeat(min(var(--mp-count), 2), minmax(0, var(--thumb-width))); }
+    .mp-option .mp-choice { font-size: 14px; gap: 7px; }
+    .mp-prompt { font-size: 20px; }
+}
+@media (max-width: 600px) {
+    .mp-choice-list:not(:has(.mp-option)) .mp-choice { flex: 0 0 100%; }
+}
+@media (max-aspect-ratio: 4/5) {
+    .mp-wide-film .mp-video { object-position: center 38%; }
+    .mp-wide-film.mp-menu-top .mp-video { object-position: center 62%; }
+    .mp-wide-film .mp-choices { max-height: min(max(170px, 43%), calc(100% - 72px)); }
+    .mp-start { background-position: center top; background-size: auto 56%; background-repeat: no-repeat; }
+}
+@media (max-height: 570px) {
+    .mp-top { padding-top: max(9px, env(safe-area-inset-top)); }
+    .mp-choices {
+        --thumb-width: clamp(136px, 39vh, 184px);
+        --thumb-height: clamp(48px, 15vh, 76px);
+        max-height: min(63%, calc(100% - 68px));
+        bottom: max(1%, env(safe-area-inset-bottom));
+        gap: 0;
+    }
+    .mp-choosing.mp-menu-top .mp-choices { top: 56px; }
+    .mp-choice { font-size: 16px; }
+    .mp-option .mp-choice { font-size: 13px; gap: 6px; }
+    .mp-prompt { font-size: 17px; max-height: min(15vh, 2.6em); }
+    .mp-timer-button { min-height: 34px; }
+    .mp-end-inner { gap: 8px; }
+    .mp-end .mp-actions { gap: 8px; }
 }
 @media (max-height: 460px) {
     .mp-start h1 { font-size: 34px; }
     .mp-synopsis { display: none; }
     .mp-journey { display: none; }
 }
+/* Interactive pins sit on the video itself. The film stays centered while
+   markers are visible, including in portrait and fullscreen layouts. */
+.mp-pin { display: none; }
+/* Layout changes also change the positioning origin. Sliding from the old
+   transform would move the thumbnails out from under a hovering pointer. */
+.mp-choices[data-style="hotspots"] { transition-property: opacity; }
+.mya-player.mp-pinned .mp-video { object-position: center; transition-property: opacity; }
+.mya-player .mp-choices.is-pinned {
+    inset: 0;
+    width: 100%;
+    max-height: none;
+    transform: none;
+    pointer-events: none;
+    justify-content: flex-end;
+    padding: 0 10px max(2%, env(safe-area-inset-bottom));
+}
+.mp-pinned.mp-menu-top .mp-choices.is-pinned { justify-content: flex-start; padding-top: min(12vh, 70px); }
+.is-pinned .mp-choice-list {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: var(--film-width);
+    height: var(--film-height);
+    display: block;
+    overflow: visible;
+    padding: 0;
+}
+.is-pinned .mp-choice-list > * {
+    position: absolute;
+    left: var(--pin-x);
+    top: var(--pin-y);
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+    pointer-events: auto;
+}
+.is-pinned .mp-choice-list > :is(:hover, :focus-within) { z-index: 2; }
+.is-pinned .mp-choice-list .mp-choice { width: 44px; height: 44px; min-height: 0; padding: 0; justify-content: center; }
+.is-pinned :is(.mp-thumb, .mp-preview-toggle) { display: none; }
+.is-pinned .mp-pin {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    background: #090e1e80;
+    font: 700 15px/1 var(--mp-font);
+    box-shadow: 0 0 0 5px #ffffff24, 0 2px 12px #0009;
+    transition: transform 150ms, background 150ms;
+}
+.is-pinned .mp-choice:is(:hover, :focus-visible, .is-chosen) .mp-pin {
+    background: #fff;
+    color: #141820;
+    text-shadow: none;
+    transform: scale(1.12);
+}
+.is-pinned .mp-choice-label {
+    position: absolute;
+    top: 100%;
+    left: calc(50% + var(--label-shift, 0px));
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(27vw, 180px);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: clamp(13px, 1.5vw, 17px);
+    pointer-events: auto;
+}
+.is-pinned .mp-label-above .mp-choice-label { top: auto; bottom: 100%; }
+.is-pinned .mp-countdown { position: relative; }
+.is-pinned .mp-countdown button { pointer-events: auto; }
+.mp-switch-layout { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
     .mya-player *, .mya-player *::before, .mya-player *::after {
         transition-duration: 0.01ms !important;

@@ -116,13 +116,17 @@ test.after(async () => {
     for (const name of createdExports) await api('POST', '/api/delete_export', { name }).catch(() => {});
     for (const id of createdProjects) await api('POST', '/api/project/delete', { id }).catch(() => {});
     for (const file of createdLinearExports) fs.rmSync(file, { force: true });
-    if (server) server.kill();
+    if (server && server.exitCode === null && server.signalCode === null) {
+        const closed = new Promise(resolve => server.once('close', resolve));
+        server.kill();
+        await closed;
+    }
     if (db) await db.close().catch(() => {});
     if (aiSettingsBackup) {
         if (aiSettingsBackup.exists) fs.writeFileSync(aiSettingsPath, aiSettingsBackup.content);
         else fs.rmSync(aiSettingsPath, { force: true });
     }
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 4 });
 });
 
 test('2a: dead clips columns are dropped from an existing database', async () => {
@@ -198,7 +202,7 @@ test('3: choice images fall back to the target scene poster', async () => {
     assert.equal(gardenChoice.image, '/thumbnails/custom-garden.jpg', 'an edge thumbnail still wins');
 
     // Same guarantee through the live preview path (the Two Doors demo).
-    const sample = await api('POST', '/api/projects/sample', {});
+    const sample = await api('POST', '/api/projects/sample', { sample: 'doors' });
     assert.equal(sample.status, 200, JSON.stringify(sample.data));
     createdProjects.add(sample.data.projectId);
     const preview = await api('GET', `/preview/${sample.data.projectId}`);
@@ -268,7 +272,7 @@ test('2e: chunked uploads verify per-chunk SHA-256 and complete only when whole'
 });
 
 test('2c: a 2-clip MP4 export honours crossfade', { timeout: 120000 }, async () => {
-    const sample = await api('POST', '/api/projects/sample', {});
+    const sample = await api('POST', '/api/projects/sample', { sample: 'doors' });
     assert.equal(sample.status, 200, JSON.stringify(sample.data));
     createdProjects.add(sample.data.projectId);
     const studio = await api('GET', `/api/studio/${sample.data.projectId}`);

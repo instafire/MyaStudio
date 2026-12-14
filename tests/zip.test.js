@@ -39,3 +39,24 @@ test('writeZip produces a valid stored archive', async () => {
     assert.equal(zip.slice(30 + nameLength, 35 + nameLength).toString(), 'hello');
     fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('ZIP64 preserves large media sizes, later entry offsets and the central directory', () => {
+    const { zip64Extra, directoryEnd } = require('../lib/zip');
+    const size = 5 * 1024 ** 3;
+    assert.equal(zip64Extra(123, 456).length, 0);
+    const extra = zip64Extra(size, size + 222);
+    assert.equal(extra.readUInt16LE(0), 1);
+    assert.equal(extra.readUInt16LE(2), 24);
+    assert.equal(extra.readBigUInt64LE(4), BigInt(size));
+    assert.equal(extra.readBigUInt64LE(12), BigInt(size));
+    assert.equal(extra.readBigUInt64LE(20), BigInt(size + 222));
+    assert.equal(zip64Extra(123, size).readBigUInt64LE(4), BigInt(size));
+    const end = directoryEnd(3, 500, size);
+    assert.equal(end.readUInt32LE(0), 0x06064b50);
+    assert.equal(end.readBigUInt64LE(48), BigInt(size));
+    assert.equal(end.readUInt32LE(56), 0x07064b50);
+    assert.equal(end.readBigUInt64LE(64), BigInt(size + 500));
+    assert.equal(end.readUInt32LE(76), 0x06054b50);
+    assert.equal(end.readUInt32LE(92), 0xffffffff);
+    assert.equal(directoryEnd(65535, 123, 456).readBigUInt64LE(32), 65535n);
+});

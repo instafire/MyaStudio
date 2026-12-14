@@ -1,10 +1,10 @@
 // The story map: scenes as cards, choices as wires. Drag cards to arrange,
 // drag from a choice's dot to another scene to connect them.
 import {
-    store, mapScenes, offMapScenes, clipById, modeOf, endPointOf, select, updateScene, placeOnMap,
-    connectChoice, connectNext, addChoice, openPreview, openCutter, uploadFiles, tidyLayout,
-    reachable, issuesFor, sceneLabel, createSample, NODE_W, ROW_H, nextFreePosition, setMode,
-    afterSceneCreated
+    store, mapScenes, binClips, offMapScenes, clipById, modeOf, endPointOf, select, updateScene, placeOnMap,
+    reuseClip, connectChoice, connectNext, addChoice, openPreview, openCutter, uploadFiles, tidyLayout,
+    reachable, issuesFor, sceneLabel, NODE_W, ROW_H, nextFreePosition, setMode,
+    nodeHeight
 } from '../store.js';
 import { fmtDuration, fmt, sceneName } from '../util.js';
 
@@ -142,7 +142,7 @@ export const StoryMap = {
             const rect = el.value.getBoundingClientRect();
             const cx = clientX === undefined ? rect.width / 2 : clientX - rect.left;
             const cy = clientY === undefined ? rect.height / 2 : clientY - rect.top;
-            const next = Math.min(1.6, Math.max(0.25, view.zoom * factor));
+            const next = Math.min(1.8, Math.max(0.18, view.zoom * factor));
             const wx = (cx - view.x) / view.zoom;
             const wy = (cy - view.y) / view.zoom;
             view.zoom = next;
@@ -155,7 +155,7 @@ export const StoryMap = {
             if (!items.length) return null;
             const xs = items.map(clip => Number(clip.x) || 0);
             const ys = items.map(clip => Number(clip.y) || 0);
-            const bottoms = items.map(clip => (Number(clip.y) || 0) + 172 + (rowsById.value.get(clip.unique_id) || []).length * ROW_H + 48);
+            const bottoms = items.map(clip => (Number(clip.y) || 0) + nodeHeight(clip));
             return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs) + NODE_W, maxY: Math.max(...bottoms) };
         }
 
@@ -167,11 +167,13 @@ export const StoryMap = {
                 view.x = 40; view.y = 40; view.zoom = 1;
                 return;
             }
-            const pad = 70;
-            const zoom = Math.min(1.05, Math.max(0.3, Math.min((rect.width - pad * 2) / (box.maxX - box.minX), (rect.height - pad * 2) / (box.maxY - box.minY))));
-            view.zoom = zoom;
-            view.x = (rect.width - (box.maxX - box.minX) * zoom) / 2 - box.minX * zoom;
-            view.y = Math.max(pad * 0.6, (rect.height - (box.maxY - box.minY) * zoom) / 2) - box.minY * zoom;
+            const pad = Math.min(38, rect.width * 0.055);
+            const top = 68;
+            const height = Math.max(120, rect.height - top - 62);
+            const zoom = Math.min(1.12, Math.max(0.18, Math.min((rect.width - pad * 2) / (box.maxX - box.minX), height / (box.maxY - box.minY))));
+            view.zoom = Math.abs(zoom - 1) <= 0.02 ? 1 : zoom;
+            view.x = Math.round((rect.width - (box.maxX - box.minX) * view.zoom) / 2 - box.minX * view.zoom);
+            view.y = Math.round(top + Math.max(0, (height - (box.maxY - box.minY) * view.zoom) / 2) - box.minY * view.zoom);
         }
 
         function centerOn(clip) {
@@ -182,7 +184,8 @@ export const StoryMap = {
             const cy = (box.minY + box.maxY) / 2;
             const sx = cx * view.zoom + view.x;
             const sy = cy * view.zoom + view.y;
-            if (sx > 80 && sx < rect.width - 80 && sy > 80 && sy < rect.height - 80) return;
+            if (view.zoom >= 0.8 && sx > 120 && sx < rect.width - 120 && sy > 155 && sy < rect.height - 155) return;
+            if (view.zoom < 0.8) view.zoom = 1;
             view.x = rect.width / 2 - cx * view.zoom;
             view.y = rect.height / 2 - cy * view.zoom;
         }
@@ -201,6 +204,12 @@ export const StoryMap = {
             if (target.closest('.node') || target.closest('.map-toolbar') || target.closest('.map-zoom') || target.closest('.map-empty-card')) return;
             pan.value = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y, moved: false };
             el.value.setPointerCapture(event.pointerId);
+        }
+
+        // Pointer handlers already selected the node. A synthetic touch click
+        // would hit the newly opened drawer backdrop and close it again.
+        function onNodeTouchEnd(event) {
+            if (event.cancelable && !event.target.closest('button')) event.preventDefault();
         }
 
         function startNodeDrag(event, clip) {
@@ -259,6 +268,11 @@ export const StoryMap = {
         }
 
         function onPointerUp(event) {
+            if (event.type === 'pointercancel') {
+                if (drag.value) Object.assign(drag.value.clip, { x: drag.value.x, y: drag.value.y });
+                drag.value = link.value = pan.value = null;
+                return;
+            }
             if (drag.value) {
                 const d = drag.value;
                 drag.value = null;
@@ -310,6 +324,10 @@ export const StoryMap = {
             const clip = clipById.value.get(id);
             if (!clip) return;
             const point = toWorld(event.clientX, event.clientY);
+            if (Number(clip.in_bin)) {
+                reuseClip(clip, { x: point.x - NODE_W / 2, y: point.y - 40 });
+                return;
+            }
             placeOnMap(clip, point.x - NODE_W / 2, point.y - 40);
             select(clip.unique_id);
         }
@@ -327,7 +345,8 @@ export const StoryMap = {
                 if (fileInput.value) fileInput.value.click();
                 return;
             }
-            openCutter(store.videos[store.videos.length - 1].id);
+            const current = clipById.value.get(store.selection.sceneId);
+            openCutter(current?.source_video_id || store.videos[store.videos.length - 1].id);
         }
 
         function onFiles(event) {
@@ -361,19 +380,22 @@ export const StoryMap = {
         const transform = computed(() => `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`);
         const zoomLabel = computed(() => `${Math.round(view.zoom * 100)}%`);
 
+        let resizeObserver;
         onMounted(() => {
+            resizeObserver = new ResizeObserver(fit);
+            resizeObserver.observe(el.value);
             el.value.addEventListener('wheel', onWheel, { passive: false });
-            nextTick(() => setTimeout(fit, 30));
         });
         onBeforeUnmount(() => {
+            resizeObserver?.disconnect();
             if (el.value) el.value.removeEventListener('wheel', onWheel);
         });
 
         return {
             el, store, view, nodes, rowsById, edges, draftPath, hoverEdge, transform, zoomLabel, link, pan, fileInput,
-            offMapScenes, nodeClass, isStart, summary, hasWarning, isDim, modeOf,
-            onPointerDown, onPointerMove, onPointerUp, startNodeDrag, startLink, onDragOver, onDrop,
-            zoomAt, fit, tidyLayout, addAllToMap, newScene, onFiles, select, openPreview, createSample, setMode,
+            binClips, offMapScenes, nodeClass, isStart, summary, hasWarning, isDim, modeOf,
+            onPointerDown, onPointerMove, onPointerUp, onNodeTouchEnd, startNodeDrag, startLink, onDragOver, onDrop,
+            zoomAt, fit, tidyLayout, addAllToMap, newScene, onFiles, select, openPreview, setMode,
             fmtDuration, sceneName, sceneLabel, addChoice
         };
     },
@@ -381,10 +403,13 @@ export const StoryMap = {
     <section class="map" ref="el" :class="{ 'is-panning': pan && pan.moved, 'is-connecting': link && link.moved }" aria-label="Story map"
         @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp"
         @dragover="onDragOver" @drop="onDrop">
-        <div class="map-toolbar" v-if="nodes.length">
-            <button class="btn btn-sm btn-accent" type="button" @click="newScene"><icon name="scissors" />New scene</button>
-            <button class="btn btn-sm btn-ghost" type="button" @click="tidyLayout" title="Arrange scenes from left to right"><icon name="layout" />Tidy up</button>
-            <button v-if="offMapScenes.length" class="btn btn-sm btn-ghost" type="button" @click="addAllToMap" :title="offMapScenes.length + ' scenes are not on the map'"><icon name="plus" />Place {{ offMapScenes.length }} more</button>
+        <input ref="fileInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v" multiple hidden @change="onFiles">
+        <div class="map-toolbar">
+            <span class="map-caption"><icon name="layout" />Story map</span>
+            <span class="grow"></span>
+            <button v-if="offMapScenes.length" class="btn btn-sm btn-ghost" type="button" @click="addAllToMap"><icon name="plus" />Place {{ offMapScenes.length }}</button>
+            <button v-if="nodes.length > 1" class="btn btn-sm btn-ghost" type="button" @click="tidyLayout" title="Arrange scenes from left to right" aria-label="Tidy up"><icon name="wand" /><span>Tidy up</span></button>
+            <button class="btn btn-sm btn-accent" type="button" @click="newScene"><icon :name="store.videos.length ? 'scissors' : 'upload'" />{{ store.videos.length ? 'New scene' : 'Add footage' }}</button>
         </div>
         <div class="map-hint" v-if="link && link.moved">{{ link.target ? 'Release to connect to ' + sceneLabel(link.target) : 'Drop on a scene to connect' }}</div>
 
@@ -403,7 +428,7 @@ export const StoryMap = {
                 <path v-if="draftPath" class="edge-draft" :d="draftPath" marker-end="url(#arrow-choice)"></path>
             </svg>
 
-            <div v-for="clip in nodes" :key="clip.unique_id" class="node" :class="nodeClass(clip)" :data-id="clip.unique_id"
+            <div v-for="clip in nodes" :key="clip.unique_id" class="node" :class="nodeClass(clip)" :data-id="clip.unique_id" @touchend="onNodeTouchEnd"
                 :style="{ left: (clip.x || 0) + 'px', top: (clip.y || 0) + 'px' }" @pointerdown.stop="select(clip.unique_id)">
                 <span class="port-in" aria-hidden="true"></span>
                 <div class="node-head" @pointerdown="startNodeDrag($event, clip)">
@@ -413,16 +438,18 @@ export const StoryMap = {
                             <span v-if="isStart(clip)" class="badge badge-start"><icon name="flag" />Start</span>
                             <span v-if="modeOf(clip) === 'ending'" class="badge badge-ending"><icon name="star" />Ending</span>
                         </div>
-                        <button class="node-play" type="button" title="Preview from this scene" @pointerdown.stop @click.stop="openPreview(clip.unique_id)"><icon name="play" /></button>
+                        <button class="node-play" type="button" title="Preview from this scene" :aria-label="'Preview from ' + sceneName(clip)" @pointerdown.stop @click.stop="openPreview(clip.unique_id)"><icon name="play" /></button>
                         <span class="duration">{{ fmtDuration(clip.duration) }}</span>
                     </div>
-                    <div class="node-title">
+                    <div class="node-title" role="button" tabindex="0" :aria-label="'Edit ' + sceneName(clip)" @keydown.enter.stop="select(clip.unique_id)" @keydown.space.prevent="select(clip.unique_id)">
                         <b>{{ sceneName(clip) }}</b>
                         <small>{{ summary(clip) }}</small>
                     </div>
                 </div>
                 <div class="node-rows" v-if="rowsById.get(clip.unique_id).length">
-                    <div v-for="(row, index) in rowsById.get(clip.unique_id)" :key="row.key" class="node-row"
+                    <div v-for="(row, index) in rowsById.get(clip.unique_id)" :key="row.key" class="node-row" role="button" tabindex="0"
+                        @keydown.enter.stop="row.kind === 'add' ? addChoice(clip) : select(clip.unique_id, row.choice?.key)"
+                        @keydown.space.prevent="row.kind === 'add' ? addChoice(clip) : select(clip.unique_id, row.choice?.key)"
                         :class="{ 'is-selected': store.selection.choiceKey === row.key, 'is-return': row.choice && row.choice.returnHere, 'is-end': row.choice && row.choice.action === 'end', 'is-missing': row.missing, 'is-add': row.kind === 'add', 'is-continue': row.kind === 'next' }"
                         @pointerdown.stop="row.kind === 'add' ? startLink($event, clip, row, index) : select(clip.unique_id, row.kind === 'choice' ? row.key : null)">
                         <icon v-if="row.kind === 'add'" name="plus" class="row-icon" />
@@ -444,21 +471,26 @@ export const StoryMap = {
         </div>
 
         <div class="map-empty" v-if="!nodes.length">
-            <div class="map-empty-card" v-if="!store.videos.length">
-                <div class="big-icon"><icon name="upload" /></div>
-                <h2>Start with your footage</h2>
-                <p>Upload one or more videos. You'll cut them into scenes, then connect the scenes with choices for your viewers.</p>
+            <div class="map-empty-card" v-if="!store.videos.length && !offMapScenes.length">
+                <div class="big-icon"><icon name="film" /></div>
+                <h2>Add your first video</h2>
+                <p>Drop footage anywhere on this screen. The cutter opens automatically so you can choose the first scene.</p>
                 <div class="row">
-                    <button class="btn btn-primary" type="button" @click="fileInput.click()"><icon name="upload" />Upload videos</button>
-                    <button class="btn" type="button" @click="createSample"><icon name="sparkles" />Open the sample story</button>
+                    <button class="btn btn-primary" type="button" @click="fileInput.click()"><icon name="upload" />Choose videos</button>
                 </div>
-                <input ref="fileInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v" multiple hidden @change="onFiles">
             </div>
             <div class="map-empty-card" v-else-if="offMapScenes.length">
                 <div class="big-icon"><icon name="grid" /></div>
                 <h2>Put your scenes on the map</h2>
                 <p>Drag scenes from the list on the left, or place them all at once and arrange them later.</p>
                 <div class="row"><button class="btn btn-primary" type="button" @click="addAllToMap"><icon name="plus" />Place all {{ offMapScenes.length }} scenes</button></div>
+            </div>
+            <div class="map-empty-card" v-else-if="binClips.length">
+                <div class="big-icon"><icon name="film" /></div>
+                <h2>Choose an opening clip</h2>
+                <p>Use a clip as your first scene, then give your viewers a choice. You can reuse each clip on several paths.</p>
+                <div class="row"><button class="btn btn-primary" @click="store.leftTab='clips'; store.showLeft=true; store.mobilePanel='left'">Browse clips</button>
+                <button class="btn" @click="newScene">Keep cutting</button></div>
             </div>
             <div class="map-empty-card" v-else>
                 <div class="big-icon"><icon name="scissors" /></div>

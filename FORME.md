@@ -361,7 +361,7 @@ User clicks "Import to project"
 ```
 
 **What could go wrong:**
-- **File too large** The upload limit is 800 MB. If someone tries to upload a 2 GB file, they'll get a polite error and nothing bad happens.
+- **File too large** Each video or audio file can be up to 5 GB. The editor checks the size before starting a transfer.
 - **Invalid format** The server accepts whatever the browser sends. If the file isn't a valid video, ffprobe will fail to measure its duration, and the thumbnail generation will fail. The file is still saved, but duration is 0 and there's no thumbnail.
 - **Disk full** If the hard drive is full, the file won't save. The upload fails with a generic error.
 
@@ -490,7 +490,7 @@ If you wanted to add authentication, you'd need to:
 | **ffmpeg-static** | A pre-packaged version of ffmpeg that comes with the Node.js package. | Without this, users would need to install ffmpeg separately on their system. This package bundles a compiled ffmpeg binary, so it just works after `npm install`. | The bundled version might not have all codecs. If someone has a rare video format, it might not process correctly. |
 | **Vue.js** | The UI framework — it creates the interactive interface for both the studio and the published player. | Vue is known for being easy to pick up. Its template syntax (using `{{ }}` and `v-if`, `v-for` etc.) is more intuitive than React's JSX for developers who aren't frontend specialists. The global build (`vue.global.prod.js`) works without any build tools, which is critical for this project's zero-setup philosophy. | The studio is a single 3,700+ line file — not how Vue is typically used. Normally you'd split a Vue app into many small component files. The monolith approach works but makes the code hard to navigate. |
 | **fluent-ffmpeg** | A JavaScript wrapper that makes it easier to build ffmpeg commands. | Writing raw ffmpeg commands is like writing assembly language — powerful but error-prone. fluent-ffmpeg gives you nice JavaScript methods like `.setStartTime()`, `.videoCodec()`, `.audioFilters()` that are much easier to read and maintain. | The wrapper can't cover every ffmpeg feature. For unusual operations, you may need to drop down to raw ffmpeg arguments using `.outputOptions()`. |
-| **Multer** | The file upload handler — it receives uploaded files from the browser and saves them to disk. | It's the standard Express middleware for handling `multipart/form-data` (the format browsers use for file uploads). Rock solid and well-tested. | The upload limit is set to 800 MB. If you need to allow larger files, you'd change `fileSize: 1024 * 1024 * 800` in `server.js`. Going much higher might run into OS-level file size limits or browser timeout issues. |
+| **Multer** | The file upload handler — it receives uploaded files from the browser and saves them to disk. | It's the standard Express middleware for handling `multipart/form-data` (the format browsers use for file uploads). Rock solid and well-tested. | The 5 GB per-file limit and chunk sizes live in `public/studio/upload-policy.js`. Files over 90 MiB upload in 5 MiB chunks that the server verifies and assembles on disk. |
 | **UUID** | Generates unique IDs for clips (like a serial number for each scene). | Each clip needs a unique identifier that won't conflict with any other clip, ever. UUIDs look like `a1b2c3d4-e5f6-7890-abcd-ef1234567890` and are practically guaranteed to be unique. | The IDs are stored as text strings. They're 36 characters long. They're not user-friendly — you can't type one from memory. That's fine for internal use but not great for things like share links. |
 | **Tailwind CSS** | A CSS framework used only in the studio app (not the published player). It provides pre-built style classes. | Tailwind lets you style things quickly by adding classes directly in the HTML, without writing custom CSS. The classes are terse (like `p-4`, `text-sm`, `flex`) but predictable. | The published player doesn't use Tailwind (it has custom CSS to keep the export self-contained). The studio's Tailwind is loaded via CDN (`cdn.tailwindcss.com`), which means the studio requires internet access for styling on first load. |
 
@@ -650,7 +650,7 @@ Open a terminal (Command Prompt or PowerShell) and type:
 node --version
 ```
 
-If you see a version number (like `v20.0.0`), you're good. If you see an error, download Node.js from https://nodejs.org and install it.
+Use Node.js 22.9 or newer. You can install the current LTS version from https://nodejs.org.
 
 **Step 2: Install dependencies**
 
@@ -730,7 +730,7 @@ npm test                 # Run the test suite (2 tests)
 |---|---|---|
 | Server won't start, port in use | Another program on port 3000 | Set `$env:PORT = "3005"` before starting |
 | "Cannot find module" error | Dependencies not installed | Run `npm install` |
-| Video upload fails | File too large | Files must be under 800 MB |
+| Video upload fails | File too large | Use a file up to 5 GB and check the available disk space |
 | Clip rendering fails | Corrupted video file | Try a different video file |
 | Published player doesn't show choices | Vue runtime missing | Check `public/vendor/vue.global.prod.js` exists |
 | Feed doesn't show new movies | Autorefresh not triggered | Wait up to 15 seconds, or refresh the page |

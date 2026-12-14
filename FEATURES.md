@@ -33,7 +33,9 @@ This document catalogs every feature of the current Mya Studio application in fu
 
 ### 2.1 Video Upload
 - File picker accepts `video/*` MIME types
-- 800 MB file size limit (configured in multer)
+- Up to 5 GB per video or audio file with size and disk checks for large uploads
+- Verified 5 MiB chunks for files over 90 MiB with pause, retry, resume after reload and cancel in Media
+- Source video search, size and duration sorting, original downloads and ZIP64 movie exports
 - On upload:
   1. File saved to `public/videos/{timestamp}.{ext}`
   2. ffprobe probes duration

@@ -32,7 +32,7 @@ export function fmt(seconds) {
 }
 
 export function fmtPrecise(seconds) {
-    const value = Math.max(0, Number(seconds) || 0);
+    const value = Math.round(Math.max(0, Number(seconds) || 0) * 10) / 10;
     const m = Math.floor(value / 60);
     const s = (value - m * 60).toFixed(1).padStart(4, '0');
     return `${m}:${s}`;
@@ -81,6 +81,7 @@ export function timeAgo(value) {
     if (seconds < 60) return 'just now';
     if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
     if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`;
+    if (seconds < 86400 * 2) return 'yesterday';
     if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)} days ago`;
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
@@ -91,11 +92,12 @@ export function initials(title) {
 
 // ---- Choice points ---------------------------------------------------------
 // The studio edits choice points with this client model:
-//   { id, time, prompt, timeLimit, shuffle, pause, choices: [choice] }
+//   { id, time, prompt, timeLimit, shuffle, pause, menuStyle, menuPosition, choices: [choice] }
 //   choice = { key, label, action, to, returnHere, setFlag, requireFlag, isDefault, image, color }
 
 export function newChoice(extra = {}) {
     return {
+        ...window.MyaStory.choiceSettings(),
         key: uid('c'),
         label: '',
         action: 'scene',
@@ -110,6 +112,15 @@ export function newChoice(extra = {}) {
     };
 }
 
+export function resetDestination(choice) {
+    choice.image = null;
+    resetBranchTiming(choice);
+}
+
+export function resetBranchTiming(choice) {
+    Object.assign(choice, { previewStart: 0, previewEnd: null, entryTime: 0 });
+}
+
 export function pointsFromEdges(edges) {
     const byScene = {};
     const points = new Map();
@@ -117,15 +128,17 @@ export function pointsFromEdges(edges) {
     for (const edge of sorted) {
         const sceneId = String(edge.from_id || '');
         if (!sceneId) continue;
-        const key = String(edge.logic_id || '') || `legacy_${sceneId}_${edge.trigger_time}`;
+        const id = String(edge.logic_id || '') || `legacy_${sceneId}_${edge.trigger_time}`;
+        const key = JSON.stringify([sceneId, id]);
         if (!points.has(key)) {
             const point = {
-                id: key,
+                id,
                 time: Math.max(0, Number(edge.trigger_time) || 0),
                 prompt: edge.prompt || '',
                 timeLimit: Math.max(0, Number(edge.time_limit) || 0),
                 shuffle: !!Number(edge.shuffle_choices),
                 pause: !!Number(edge.pause_on_show),
+                ...window.MyaStory.normalizeMenu(edge.menu_style, edge.menu_position),
                 choices: []
             };
             points.set(key, point);
@@ -133,6 +146,7 @@ export function pointsFromEdges(edges) {
         }
         const action = ['end', 'next', 'dismiss'].includes(edge.action_type) ? edge.action_type : 'scene';
         points.get(key).choices.push(newChoice({
+            ...window.MyaStory.choiceSettings(edge),
             key: `e${edge.id}`,
             label: edge.label || '',
             action,
@@ -157,7 +171,10 @@ export function pointsToPayload(points) {
         timeLimit: Number(point.timeLimit) || 0,
         shuffle: !!point.shuffle,
         pause: !!point.pause,
+        menuStyle: point.menuStyle,
+        menuPosition: point.menuPosition,
         choices: point.choices.map(choice => ({
+            ...window.MyaStory.choiceSettings(choice),
             label: choice.label || '',
             action: choice.action || 'scene',
             to: choice.action === 'scene' ? (choice.to || null) : null,
@@ -200,6 +217,7 @@ export function buildStory(project, clips, pointsByScene) {
         duration: Number(clip.duration) || 0,
         subtitles: clip.subtitle_path || null,
         music: clip.bg_music || null,
+        musicVolume: clip.music_volume ?? 0.4,
         muted: !!Number(clip.mute_audio),
         next: clip.next_clip_id || null,
         ending: Number(clip.is_ending) ? { title: clip.ending_title || 'The End' } : null,
@@ -216,7 +234,10 @@ export function buildStory(project, clips, pointsByScene) {
                 timeLimit: point.timeLimit,
                 shuffle: point.shuffle,
                 pause: point.pause,
+                menuStyle: point.menuStyle,
+                menuPosition: point.menuPosition,
                 choices: point.choices.map(choice => ({
+                    ...window.MyaStory.choiceSettings(choice),
                     id: choice.key,
                     label: choice.label,
                     action: choice.action,
