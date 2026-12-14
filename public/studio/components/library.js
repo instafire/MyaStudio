@@ -3,6 +3,7 @@ import {
     store, scenes, mapScenes, uploadFiles, openCutter, wholeVideoScene, deleteVideo, select,
     scenesFromVideo, reachable, modeOf, issuesFor, binClips, reuseClip, updateScene, deleteScene
 } from '../store.js';
+import { bytesLabel, uploadStatus, remaining } from '../transfers.js';
 import { fmtDuration, sceneName, videoName } from '../util.js';
 
 const { ref, computed } = Vue;
@@ -11,6 +12,16 @@ export const Library = {
     name: 'Library',
     setup() {
         const query = ref('');
+        const mediaQuery = ref('');
+        const mediaOrder = ref('new');
+        const videoBytes = computed(() => store.videos.reduce((sum, video) => sum + (video.sizeBytes || 0), 0));
+        const mediaVideos = computed(() => {
+            const q = mediaQuery.value.toLowerCase().trim();
+            const list = store.videos.filter(video => !q || String(video.filename || '').toLowerCase().includes(q)).reverse();
+            if (mediaOrder.value === 'size') list.sort((a, b) => b.sizeBytes - a.sizeBytes);
+            if (mediaOrder.value === 'length') list.sort((a, b) => b.duration - a.duration);
+            return list;
+        });
         const binQuery = ref('');
         const favorites = ref(false);
         const openClip = ref(null);
@@ -64,7 +75,7 @@ export const Library = {
         };
         return {
             store, scenes, binClips, binQuery, visibleClips, favorites, openClip, newCut, editClip, reuseClip, updateScene, deleteScene, query, fileInput, over, filtered, onMap, status, warn, pick, onFiles, onDrop, onDragStart,
-            focusScene, openCutter, wholeVideoScene, deleteVideo, scenesFromVideo, fmtDuration,
+            mediaQuery, mediaOrder, videoBytes, mediaVideos, bytesLabel, uploadStatus, remaining, focusScene, openCutter, wholeVideoScene, deleteVideo, scenesFromVideo, fmtDuration,
             sceneName, videoName, reachable
         };
     },
@@ -79,7 +90,7 @@ export const Library = {
                 Clips <span class="count">{{ binClips.length }}</span>
             </button>
             <button class="tab" role="tab" :class="{ 'is-active': store.leftTab === 'media' }" :aria-selected="store.leftTab === 'media'" @click="store.leftTab = 'media'">
-                Media <span class="count">{{ store.videos.length }}</span>
+                Media <span class="count" :class="{ 'has-transfers': store.uploads.length }">{{ store.uploads.length ? '↑ ' + store.uploads.length : store.videos.length }}</span>
             </button>
         </div>
         <input ref="fileInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v,.flac" multiple hidden @change="onFiles">
@@ -142,15 +153,51 @@ export const Library = {
                 @dragover.prevent="over = true" @dragleave="over = false" @drop="onDrop">
                 <span class="dz-icon"><icon name="upload" /></span>
                 <b>Add videos or music</b>
-                <span>Drop files here or click to browse. MP4, MOV, WebM, MKV, MP3, WAV · up to 800 MB each</span>
+                <span>Drop files here or click to browse<br>Up to 5 GB per file</span>
             </div>
-            <div v-for="item in store.uploads" :key="item.id" class="upload-item" :class="{ 'is-error': item.error }">
-                <div class="row"><b class="truncate grow">{{ item.name }}</b><span class="mono dim">{{ item.error ? 'Failed' : item.phase === 'processing' ? 'Processing…' : Math.round(item.progress * 100) + '%' }}</span></div>
-                <div class="bar"><span :style="{ width: (item.error ? 100 : item.phase === 'processing' ? 100 : item.progress * 100) + '%' }"></span></div>
-                <div v-if="item.error" class="hint" style="color:#ffb3b3">{{ item.error }}</div>
-            </div>
+            <article v-for="item in store.uploads" :key="item.id" class="upload-item" :aria-label="item.name"
+                :class="{ 'is-error': item.phase === 'error', 'is-paused': item.phase === 'paused' }">
+                <div class="row">
+                    <b class="truncate grow" :title="item.name">{{ item.name }}</b>
+                    <span class="transfer-state">{{ uploadStatus(item) }}</span>
+                </div>
+                <div v-if="item.phase !== 'interrupted'" class="bar" role="progressbar" :aria-label="'Uploading ' + item.name"
+                    :aria-valuenow="Math.floor(item.progress * 100)" aria-valuemin="0" aria-valuemax="100">
+                    <span :style="{ width: item.progress * 100 + '%' }"></span>
+                </div>
+                <div class="transfer-data">
+                    <span>{{ item.progress > 0 ? bytesLabel(item.size * item.progress) + ' / ' : '' }}{{ bytesLabel(item.size) }}</span>
+                    <span v-if="item.speed && item.phase === 'upload'">{{ bytesLabel(item.speed) }}/s · {{ remaining(item) }}</span>
+                </div>
+                <p v-if="item.error" class="hint">{{ item.error }}</p>
+                <p v-else-if="item.phase === 'paused'" class="hint">Resume now or choose this file again in the same movie within 24 hours.</p>
+                <div class="row" v-if="!['processing','canceling'].includes(item.phase)">
+                    <button v-if="item.phase === 'interrupted'" class="btn btn-sm" @click="pick"><icon name="upload" />Choose file</button>
+                    <button v-else-if="item.error && item.retry" class="btn btn-sm" @click="item.retry()"><icon name="loop" />Retry</button>
+                    <button v-else-if="item.chunked && !item.error && item.phase !== 'queued'" class="btn btn-sm"
+                        :disabled="item.phase === 'pausing'" @click="item.toggle()">
+                        <icon :name="item.phase === 'paused' ? 'play' : 'pause'" />{{ item.phase === 'paused' ? 'Resume' : 'Pause' }}
+                    </button>
+                    <button class="link-btn transfer-cancel" type="button" @click="item.cancel()">{{ item.error && !item.chunked ? 'Dismiss' : 'Cancel' }}</button>
+                </div>
+            </article>
 
-            <div v-for="video in store.videos.slice().reverse()" :key="video.id" class="media-card">
+            <div v-if="store.videos.length" class="media-tools stack">
+                <div class="row">
+                    <span class="label grow">Source videos · {{ store.videos.length }}</span>
+                    <span class="dim" title="Total file size of the source videos in this movie">{{ bytesLabel(videoBytes) }}</span>
+                </div>
+                <div class="row" v-if="store.videos.length > 1 || mediaQuery">
+                    <input class="input input-sm grow" type="search" aria-label="Search source videos" placeholder="Search videos" v-model="mediaQuery">
+                    <select class="select select-sm" aria-label="Sort source videos" v-model="mediaOrder">
+                        <option value="new">Newest</option>
+                        <option value="size">Largest</option>
+                        <option value="length">Longest</option>
+                    </select>
+                </div>
+                <p class="hint" v-if="!mediaVideos.length">No matching videos.</p>
+            </div>
+            <div v-for="video in mediaVideos" :key="video.id" class="media-card">
                 <div class="media-thumb" @click="openCutter(video.id)" :title="'Cut scenes from ' + videoName(video)">
                     <img v-if="video.thumbnail" :src="video.thumbnail" alt="" loading="lazy">
                     <span class="duration">{{ fmtDuration(video.duration) }}</span>
@@ -159,12 +206,13 @@ export const Library = {
                 <div class="media-info">
                     <div class="grow" style="min-width:0">
                         <b class="truncate">{{ videoName(video) }}</b>
-                        <small>{{ scenesFromVideo(video.id).length }} scene{{ scenesFromVideo(video.id).length === 1 ? '' : 's' }} cut</small>
+                        <small>{{ scenesFromVideo(video.id).length }} scene{{ scenesFromVideo(video.id).length === 1 ? '' : 's' }} cut<span v-if="video.sizeBytes"> · {{ bytesLabel(video.sizeBytes) }}</span></small>
                     </div>
                     <button class="btn btn-sm" type="button" @click="openCutter(video.id)"><icon name="scissors" />Cut</button>
                     <menu-button label="Video actions" up>
                         <button type="button" @click="openCutter(video.id)"><icon name="scissors" />Cut scenes</button>
                         <button type="button" @click="wholeVideoScene(video)"><icon name="film" />Use the whole video as a scene</button>
+                        <a :href="video.filepath" :download="video.filename"><icon name="download" />Download original</a>
                         <hr>
                         <button type="button" class="danger" @click="deleteVideo(video)"><icon name="trash" />Delete video</button>
                     </menu-button>

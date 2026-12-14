@@ -10,6 +10,8 @@ const ffmpeg = require('fluent-ffmpeg');
 const ffmpegStatic = require('ffmpeg-static');
 const ffprobeStatic = require('ffprobe-static');
 const multer = require('multer');
+const { MAX_MEDIA_BYTES, MAX_CHUNK_BYTES } = require('./public/studio/upload-policy');
+const { createChunkStore, validateSize } = require('./lib/chunk-uploads');
 const { buildPlayerPageHtml, PLAYER_ASSET_FILES } = require('./lib/published-player');
 const storyLib = require('./lib/story');
 const paths = require('./lib/paths');
@@ -97,7 +99,7 @@ function normalizeAiBaseUrl(value, strict = false) {
 
 app.use(security.securityHeaders);
 app.use(cors({ origin: security.corsOriginChecker(TRUSTED_ORIGINS) }));
-app.use(express.json({ limit: '10mb' })); // default is 100KB — large project JSON imports failed while 800MB uploads succeeded
+app.use(express.json({ limit: '10mb' })); // Project JSON is separate from streamed media.
 app.use((req, res, next) => {
     if (req.path === '/' || req.path === '/index.html') {
         res.setHeader('Cache-Control', 'no-store');
@@ -210,7 +212,8 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
     storage,
-    limits: { fileSize: 1024 * 1024 * 800 },
+    // Busboy raises LIMIT_FILE_SIZE when the boundary is reached.
+    limits: { fileSize: MAX_MEDIA_BYTES + 1 },
     fileFilter: (req, file, cb) => {
         try {
             file.media = security.validateMediaUpload(file);
@@ -237,34 +240,18 @@ const subtitleUpload = multer({
     }
 });
 
-// ---- Chunked uploads -------------------------------------------------
-// chaty.eu.cc sits behind Cloudflare's edge (free plan), which rejects any
-// single request body over 100MB with a 413. The app-level multer cap is
-// 800MB, so large uploads must be split client-side into small chunks; each
-// chunk is its own small request and the server reassembles them.
+// A single request stays small even on a proxy with a body limit.
 const CHUNK_UPLOAD_DIR = path.join(__dirname, 'uploads', 'chunks');
-const CHUNK_MAX_BYTES = 10 * 1024 * 1024;       // max size of one chunk request
-const FINAL_MAX_BYTES = 1024 * 1024 * 800;     // same ceiling as the single-shot route
-const UPLOAD_ID_RE = /^[0-9a-fA-F-]{36}$/;
+const chunks = createChunkStore(CHUNK_UPLOAD_DIR);
 const chunkUpload = multer({
     dest: CHUNK_UPLOAD_DIR,
-    limits: { fileSize: CHUNK_MAX_BYTES }
+    limits: { fileSize: MAX_CHUNK_BYTES + 1 }
 });
-
-async function sweepStaleChunkUploads(maxAgeMs = 24 * 3600 * 1000) {
-    try {
-        await fs.ensureDir(CHUNK_UPLOAD_DIR);
-        const now = Date.now();
-        for (const name of await fs.readdir(CHUNK_UPLOAD_DIR)) {
-            if (!name.endsWith('.part') && !name.endsWith('.meta.json')) continue;
-            const p = path.join(CHUNK_UPLOAD_DIR, name);
-            try {
-                const st = await fs.stat(p);
-                if (now - st.mtimeMs > maxAgeMs) await fs.remove(p);
-            } catch (_) { /* ignore races */ }
-        }
-    } catch (_) { /* best effort */ }
+function cleanUploads() {
+    chunks.sweep().catch(err => console.warn('Could not clear stale uploads', err.message));
 }
+cleanUploads();
+setInterval(cleanUploads, 60 * 60 * 1000).unref();
 
 function ensureDbReady() {
     if (!db) {
@@ -453,6 +440,9 @@ function normalizeProjectSynopsis(value) {
 
 function sendApiError(res, err, fallback = 'Server error') {
     const statusCode = (err && (err.statusCode || err.status)) || 500;
+    if (statusCode === 507 || err?.code === 'ENOSPC') {
+        return res.status(507).json({ error: 'Not enough space on the studio drive. Free space and retry.' });
+    }
     // Unexpected (5xx) errors are sanitized: the caller sees a generic
     // message while the detail stays in the server log. Client (4xx)
     // errors keep their message — they are intentional and safe to show.
@@ -1241,7 +1231,7 @@ app.use('/api', (req, res, next) => {
     res.on('finish', () => {
         if (res.statusCode >= 400 || !db) return;
         const body = req.body || {};
-        if (req.originalUrl.startsWith('/api/analytics/')) return;
+        if (req.originalUrl.startsWith('/api/analytics/') || /^\/api\/upload\/(chunk|status|cancel)$/.test(req.originalUrl)) return;
         const fromProjectRoute = /^\/project\/(rename|settings|start_clip|update)$/.test(req.path) ? body.id : null;
         const projectId = Number(body.projectId || fromProjectRoute || 0);
         if (Number.isInteger(projectId) && projectId > 0) {
@@ -1788,6 +1778,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     try {
         const projectId = parseProjectId(req.body && req.body.projectId, 1);
         if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+        validateSize(req.file.size);
         const out = await finalizeUploadedMedia({
             absPath: req.file.path,
             filename: req.file.filename,
@@ -1797,145 +1788,66 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
         });
         res.json(out);
     } catch (err) {
-        console.error(err);
+        if (req.file) await fs.unlink(req.file.path).catch(() => {});
         sendApiError(res, err, 'Upload failed');
     }
 });
 
-// One chunk of a chunked upload. Chunks are appended in arrival order to
-// uploads/chunks/<uploadId>.part; the client sends them sequentially.
-// Every chunk carries its SHA-256 (chunkHash): a chunk whose bytes do not
-// match is rejected before it can corrupt the reassembled file. A sidecar
-// (uploads/chunks/<uploadId>.meta.json) records which indexes arrived, so
-// /complete can prove nothing is missing or doubled, and a retried chunk
-// is idempotent instead of appending twice.
-const CHUNK_HASH_RE = /^[0-9a-f]{64}$/;
-function chunkMetaPath(uploadId) { return path.join(CHUNK_UPLOAD_DIR, `${uploadId}.meta.json`); }
-async function readChunkMeta(uploadId) {
-    try { return await fs.readJson(chunkMetaPath(uploadId)); } catch (_) { return null; }
-}
-
-app.post('/api/upload/chunk', chunkUpload.single('chunk'), async (req, res) => {
+// Status is also the preflight for large imports. Never send media bytes
+// before the studio checks the destination, type and available storage.
+app.post('/api/upload/status', async (req, res) => {
     try {
-        const uploadId = String((req.body && req.body.uploadId) || '');
-        const chunkIndex = Number(req.body && req.body.chunkIndex);
-        const totalChunks = Number(req.body && req.body.totalChunks);
-        const chunkHash = String((req.body && req.body.chunkHash) || '').toLowerCase();
-        if (!UPLOAD_ID_RE.test(uploadId)) {
-            if (req.file) await fs.remove(req.file.path).catch(() => {});
-            return res.status(400).json({ error: 'Bad uploadId' });
-        }
-        if (!req.file) return res.status(400).json({ error: 'Missing chunk' });
-        if (!Number.isInteger(chunkIndex) || chunkIndex < 0 ||
-            !Number.isInteger(totalChunks) || totalChunks <= 0 || chunkIndex >= totalChunks) {
-            await fs.remove(req.file.path).catch(() => {});
-            return res.status(400).json({ error: 'Bad chunk index' });
-        }
-        if (!CHUNK_HASH_RE.test(chunkHash)) {
-            await fs.remove(req.file.path).catch(() => {});
-            return res.status(400).json({ error: 'Missing chunk hash' });
-        }
-        const data = await fs.readFile(req.file.path);
-        const actualHash = crypto.createHash('sha256').update(data).digest('hex');
-        if (actualHash !== chunkHash) {
-            await fs.remove(req.file.path).catch(() => {});
-            return res.status(400).json({ error: 'Chunk failed integrity check, please retry' });
-        }
-        const meta = (await readChunkMeta(uploadId)) || { totalChunks, received: {} };
-        if (meta.totalChunks !== totalChunks) {
-            await fs.remove(req.file.path).catch(() => {});
-            return res.status(400).json({ error: 'Chunk count changed mid-upload, please retry' });
-        }
-        if (meta.received[String(chunkIndex)] === chunkHash) {
-            // Retry of an already-stored chunk: idempotent, don't append twice.
-            await fs.remove(req.file.path).catch(() => {});
-            return res.json({ ok: true, received: Object.keys(meta.received).length, totalChunks, duplicate: true });
-        }
-        if (meta.received[String(chunkIndex)]) {
-            await fs.remove(req.file.path).catch(() => {});
-            return res.status(400).json({ error: 'Chunk index already received with a different hash' });
-        }
-        const partPath = path.join(CHUNK_UPLOAD_DIR, `${uploadId}.part`);
-        await fs.appendFile(partPath, data);
-        await fs.remove(req.file.path).catch(() => {});
-        meta.received[String(chunkIndex)] = chunkHash;
-        await fs.writeJson(chunkMetaPath(uploadId), meta);
-        if (chunkIndex === 0) sweepStaleChunkUploads(); // opportunistic cleanup
-        res.json({ ok: true, received: Object.keys(meta.received).length, totalChunks });
+        const body = req.body || {};
+        validateSize(Number(body.totalSize));
+        await getProjectOrThrow(body.projectId);
+        security.validateMediaUpload({ originalname: body.fileName, mimetype: body.mimeType });
+        res.json(await chunks.status(body));
     } catch (err) {
-        console.error(err);
-        sendApiError(res, err, 'Chunk upload failed');
+        sendApiError(res, err, 'Could not check the upload.');
     }
 });
 
-// Finish a chunked upload: verify the reassembled size, move it into place,
-// then run the same processing as a single-shot upload.
+app.post('/api/upload/cancel', async (req, res) => {
+    try {
+        await chunks.cancel(req.body || {});
+        res.json({ success: true });
+    } catch (err) {
+        sendApiError(res, err, 'Could not discard the upload.');
+    }
+});
+
+app.post('/api/upload/chunk', chunkUpload.single('chunk'), async (req, res) => {
+    try {
+        if (!req.file) throw createHttpError('Missing chunk', 400);
+        if (req.body.totalSize != null) {
+            validateSize(Number(req.body.totalSize));
+            await getProjectOrThrow(req.body.projectId);
+            security.validateMediaUpload({ originalname: req.body.fileName, mimetype: req.body.mimeType });
+        }
+        res.json(await chunks.append(req.body, await fs.readFile(req.file.path)));
+    } catch (err) {
+        sendApiError(res, err, 'Chunk upload failed');
+    } finally {
+        if (req.file) await fs.unlink(req.file.path).catch(() => {});
+    }
+});
+
 app.post('/api/upload/complete', async (req, res) => {
     try {
         const body = req.body || {};
-        const uploadId = String(body.uploadId || '');
         const projectId = parseProjectId(body.projectId, 1);
-        const totalSize = Number(body.totalSize);
-        const totalChunks = Number(body.totalChunks);
-        if (!UPLOAD_ID_RE.test(uploadId)) return res.status(400).json({ error: 'Bad uploadId' });
-        if (!Number.isFinite(totalSize) || totalSize <= 0 || totalSize > FINAL_MAX_BYTES) {
-            return res.status(400).json({ error: 'File too large (800MB max)' });
-        }
-        if (!Number.isInteger(totalChunks) || totalChunks <= 0) {
-            return res.status(400).json({ error: 'Bad chunk count' });
-        }
-        const partPath = path.join(CHUNK_UPLOAD_DIR, `${uploadId}.part`);
-        const st = await fs.stat(partPath).catch(() => null);
-        if (!st || st.size !== totalSize) {
-            if (st) await fs.remove(partPath).catch(() => {});
-            await fs.remove(chunkMetaPath(uploadId)).catch(() => {});
-            return res.status(400).json({ error: 'Incomplete upload, please retry' });
-        }
-        // The sidecar proves every chunk index arrived exactly once: size
-        // alone can't catch a doubled or skipped chunk of equal length.
-        const meta = await readChunkMeta(uploadId);
-        let allChunksPresent = !!meta && meta.totalChunks === totalChunks;
-        if (allChunksPresent) {
-            for (let i = 0; i < totalChunks; i++) {
-                if (!meta.received || meta.received[String(i)] === undefined) { allChunksPresent = false; break; }
-            }
-        }
-        if (!allChunksPresent) {
-            await fs.remove(partPath).catch(() => {});
-            await fs.remove(chunkMetaPath(uploadId)).catch(() => {});
-            return res.status(400).json({ error: 'Incomplete upload, please retry' });
-        }
-        const fileName = String(body.fileName || 'upload.bin');
-        // The reassembled file gets the same media validation as a
-        // single-shot upload: extension allowlist + MIME family agreement.
-        // A rejected file's reassembled parts are removed, not left behind.
-        let validated;
-        try {
-            validated = security.validateMediaUpload({ originalname: fileName, mimetype: body.mimeType });
-        } catch (err) {
-            await fs.remove(partPath).catch(() => {});
-            await fs.remove(chunkMetaPath(uploadId)).catch(() => {});
-            throw err;
-        }
-        const ext = validated.ext;
-        const filename = uuidv4() + ext;
-        const isAudio = validated.kind === 'audio';
-        const destDir = path.join(__dirname, 'public', isAudio ? 'audio' : 'videos');
-        await fs.ensureDir(destDir);
-        const absPath = path.join(destDir, filename);
-        await fs.move(partPath, absPath, { overwrite: false });
-        await fs.remove(chunkMetaPath(uploadId)).catch(() => {});
-        sweepStaleChunkUploads();
-        const out = await finalizeUploadedMedia({
-            absPath,
-            filename,
-            originalname: fileName,
-            kind: validated.kind,
-            projectId
+        const result = await chunks.complete(body, async partPath => {
+            const fileName = String(body.fileName || 'upload.bin');
+            const { kind, ext } = security.validateMediaUpload({ originalname: fileName, mimetype: body.mimeType });
+            const filename = uuidv4() + ext;
+            const destDir = path.join(__dirname, 'public', kind === 'audio' ? 'audio' : 'videos');
+            await fs.ensureDir(destDir);
+            const absPath = path.join(destDir, filename);
+            await fs.move(partPath, absPath, { overwrite: false });
+            return finalizeUploadedMedia({ absPath, filename, originalname: fileName, kind, projectId });
         });
-        res.json(out);
+        res.json(result);
     } catch (err) {
-        console.error(err);
         sendApiError(res, err, 'Upload failed');
     }
 });
@@ -3532,6 +3444,14 @@ app.get('/api/studio/:projectId', async (req, res) => {
             db.all('SELECT choice_label, target_clip_id, COUNT(*) AS count FROM analytics WHERE project_id = ? GROUP BY choice_label, target_clip_id ORDER BY count DESC', [project.id]),
             listAudioLibrary()
         ]);
+        // Source size belongs to the file on disk. An offline source must
+        // never prevent the rest of the project from opening.
+        await Promise.all(videos.map(async video => {
+            try {
+                const file = security.resolvePublicPath(path.join(__dirname, 'public'), video.filepath);
+                video.sizeBytes = (await fs.stat(file)).size;
+            } catch { video.sizeBytes = null; }
+        }));
         res.json({
             success: true,
             project,
@@ -3920,9 +3840,11 @@ app.get('/api/exports/:name/zip', async (req, res) => {
         res.setHeader('Content-Type', 'application/zip');
         res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
         res.setHeader('Cache-Control', 'no-store');
+        res.flushHeaders();
         await writeZip(files, res);
         res.end();
     } catch (err) {
+        if (res.destroyed) return;
         console.error(err);
         if (!res.headersSent) sendApiError(res, err, 'Could not build the zip');
         else res.destroy(err);
@@ -4112,29 +4034,20 @@ app.post('/api/publish', async (req, res) => {
     }
 });
 
-app.use((err, req, res, next) => {
-    if (err && err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({ error: 'File too large (max 800 MB)' });
+function handleRequestError(err, req, res, next) {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+        const limit = req.path === '/api/upload/chunk' ? '10 MB per chunk'
+            : req.path === '/api/clip/subtitle' ? '512 KB per subtitle' : '5 GB per file';
+        return res.status(413).json({ error: 'File too large (max ' + limit + ')' });
     }
-    if (err) {
-        console.error(err);
-        const statusCode = err.statusCode || err.status || 500;
-        return res.status(statusCode).json({ error: statusCode >= 500 ? 'Server error' : (err.message || 'Server error') });
-    }
-    next();
-});
-
-feedApp.use((err, req, res, next) => {
-    if (err && err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({ error: 'File too large (max 800 MB)' });
-    }
-    if (err) {
-        console.error(err);
-        const statusCode = err.statusCode || err.status || 500;
-        return res.status(statusCode).json({ error: statusCode >= 500 ? 'Server error' : (err.message || 'Server error') });
-    }
-    next();
-});
+    if (err.code === 'ENOSPC') return res.status(507).json({ error: 'The studio drive is full. Free space and retry.' });
+    console.error(err);
+    const statusCode = err.statusCode || err.status || 500;
+    return res.status(statusCode).json({ error: statusCode >= 500 ? 'Server error' : (err.message || 'Server error') });
+}
+app.use(handleRequestError);
+feedApp.use(handleRequestError);
 
 const server = app.listen(PORT, HOST, () => {
     console.log(`MyaStudio Running: http://${HOST}:${PORT}`);

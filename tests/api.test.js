@@ -513,3 +513,52 @@ test('hotspots, teaser ranges and jump times survive a project copy and publicat
     assert.equal(cleared.status, 200);
     assert.ok(fs.existsSync(path.join(root, 'public', thumb.data.thumbnail)), 'the second project still uses this still');
 });
+
+test('enforce the 5 GB limit, resume only matching uploads, serialize retries and clean up on cancel', async t => {
+    const { randomUUID, createHash } = require('node:crypto');
+    const { MAX_MEDIA_BYTES, CHUNK_SIZE } = require('../public/studio/upload-policy');
+    const { validateSize } = require('../lib/chunk-uploads');
+    assert.equal(MAX_MEDIA_BYTES, 5368709120);
+    assert.doesNotThrow(() => validateSize(MAX_MEDIA_BYTES));
+    assert.throws(() => validateSize(MAX_MEDIA_BYTES + 1), { statusCode: 413 });
+    const created = await api('POST', '/api/projects', { title: 'Resumable upload' });
+    const { projectId } = created.data;
+    createdProjects.add(projectId);
+    const details = {
+        uploadId: randomUUID(), projectId, fileName: 'footage.mp4', mimeType: 'video/mp4',
+        totalChunks: 2, totalSize: CHUNK_SIZE + 2
+    };
+    const post = (action, body = details) => api('POST', '/api/upload/' + action, body);
+    const part = path.join(root, 'uploads', 'chunks', details.uploadId + '.part');
+    t.after(() => post('cancel'));
+    const oversized = { ...details, totalSize: MAX_MEDIA_BYTES + 1, totalChunks: 1025 };
+    const first = Buffer.alloc(CHUNK_SIZE, 1);
+    const hash = data => createHash('sha256').update(data).digest('hex');
+    function send(index, data, fields = details) {
+        const form = new FormData();
+        for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
+        form.append('chunkIndex', String(index));
+        form.append('chunkHash', hash(data));
+        form.append('chunk', new Blob([data]), 'chunk.bin');
+        return post('chunk', form);
+    }
+    assert.equal((await post('status', oversized)).status, 413);
+    assert.equal((await send(0, Buffer.of(0), oversized)).status, 413);
+    assert.equal((await post('complete', oversized)).status, 413);
+    assert.equal((await send(1, Buffer.of(1, 2))).status, 409);
+    assert.equal((await send(0, Buffer.of(1, 2))).status, 400);
+    assert.equal(fs.existsSync(part), false);
+    const responses = await Promise.all([send(0, first), send(0, first)]);
+    assert.deepEqual(responses.map(r => r.status), [200, 200]);
+    assert.equal(responses.filter(r => r.data.duplicate).length, 1);
+    assert.equal(fs.statSync(part).size, first.length);
+    assert.equal((await post('complete')).status, 400);
+    fs.appendFileSync(part, 'x');
+    assert.deepEqual((await post('status')).data, { bytes: first.length, hashes: [hash(first)] });
+    assert.equal(fs.statSync(part).size, first.length);
+    assert.equal((await post('status', { ...details, fileName: 'changed.mp4' })).status, 409);
+    assert.equal((await post('cancel', { ...details, projectId: projectId + 1 })).status, 409);
+    assert.equal((await post('cancel')).status, 200);
+    assert.equal((await send(0, first)).status, 409);
+    assert.equal(fs.existsSync(part), false);
+});

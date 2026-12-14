@@ -1,7 +1,7 @@
 // Rehearse a decision in context or turn one complete route into a video.
 import { store, clipById, select, flushAll, uploadFiles } from '../store.js';
 import { sceneName, fmt, fmtPrecise } from '../util.js';
-import { api, request } from '../api.js';
+import { api, request, MAX_MEDIA_BYTES } from '../api.js';
 
 const { ref, computed, onMounted, onBeforeUnmount, watch } = Vue;
 const time = value => Math.abs(value - Math.round(value)) < 0.001 ? fmt(Math.round(value)) : fmtPrecise(value);
@@ -115,7 +115,7 @@ export const PathExplorer = {
             store, data, error, routes, route, index, filtered, search, reviewed, endings, mark, answers,
             name, poster, time, duration, toScene, rehearse, close, linger, canLinger, aspect, captions,
             hasCaptions, job, video, movie, vtt, filename, renderError, render, clear, reuse,
-            canReuse: computed(() => !!video.value && blob?.size <= 800 * 1024 * 1024)
+            canReuse: computed(() => !!video.value && blob?.size <= MAX_MEDIA_BYTES)
         };
     },
     template: `
@@ -195,6 +195,7 @@ export const PathExplorer = {
                                 <a class="btn btn-primary" :href="video" :download="filename + '.mp4'"><icon name="download" />Download MP4</a>
                                 <a v-if="vtt" class="btn" :href="vtt" :download="filename + '.vtt'">VTT</a>
                                 <button class="btn" v-if="canReuse" @click="reuse"><icon name="plus" />Add to Media</button>
+                                <span v-else class="hint">Videos over 5 GB can only be downloaded.</span>
                                 <button class="btn btn-ghost" @click="clear">Back to path</button>
                             </div>
                         </template>

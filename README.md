@@ -110,9 +110,20 @@ Open **Paths** beside Preview. Select an ending to see the shots, times, decisio
 - **Mark reviewed** saves progress in this browser for the current story. Changing the playable story resets the checklist. Uploading unused footage has no effect.
 - **Render MP4** makes a video without menus. **Cut at choice** switches at the prompt. **Wait until deadline** lets moving footage continue until the countdown or scene ends. Paused menus and returning detours cut at the prompt. For *Last Signal*, these settings give 20 and 35 seconds respectively.
 - Choose the original frame or a landscape, portrait, square or 4:5 frame. The video fits inside the chosen frame without cropping. The export mixes scene audio and music. When included, captions are selectable in compatible players and available separately as a timed VTT file.
-- **Download MP4** saves the result to your device. **Add to Media** imports a copy up to 800 MB into the current project. Use Cut to edit it again. **Publish** still creates the interactive movie.
+- **Download MP4** saves the result to your device. **Add to Media** imports a copy up to 5 GB into the current project. Use Cut to edit it again. **Publish** still creates the interactive movie.
 
 The explorer follows choices available at each prompt, including remembered flags, automatic links and detours. It reports repeated loops and choices or endings it could not reach. Large projects may show partial results. The limits are 128 paths, 512 choice sequences and 96 steps per path. MP4 export supports 32 video segments per route. The player itself has no route search limit.
+
+## Uploading large files
+
+![Media panel showing a 5 GB upload, transfer speed, estimated time and source video sizes](docs/screenshots/transfers.png)
+
+Drop video or music into **Media** or start a movie with your footage. Each file can be up to **5 GB** (5,368,709,120 bytes). The studio checks available disk space before a large transfer. Allow extra room for rendered clips, editing previews and published copies.
+
+- Follow progress, transfer speed and estimated time in **Media**. Files over 90 MiB use 5 MiB chunks. Pause at the next chunk, resume or cancel to discard the partial upload. A dropped connection triggers automatic retries.
+- After a reload, open the same movie in the same browser and select **Choose file**. Pick the original unchanged file within 24 hours. The studio verifies saved chunks before sending the rest. Recovery across reloads needs browser storage and HTTPS or localhost.
+- Search source videos by filename, sort by size or duration, and see their total size. **Video actions → Download original** saves a copy of the source.
+- Published ZIPs use ZIP64 when necessary. Use a ZIP64-capable extractor and a drive that supports large files.
 
 ## Editing footage
 
@@ -163,7 +174,7 @@ MyaStudio is a local-only server with no authentication, so it must never be exp
 - **Loopback only.** `HOST` / `FEED_HOST` default to `127.0.0.1` and the server refuses any other bind address. `PORT` / `FEED_PORT` must be decimal ports 1–65535.
 - **Reverse proxy, not a public bind.** To reach the studio from outside the machine, put a reverse proxy (nginx, an SSH `-R` tunnel) in front of the loopback ports and set `TRUSTED_ORIGINS` to the public origin(s), e.g. `TRUSTED_ORIGINS=https://myastudio.example.com`. Browser requests from other origins are rejected, and state-changing API requests must use JSON or multipart media bodies.
 - **Embedding.** Published movies under `/exports/` may be framed by other sites (so the embed code works); the studio itself stays same-origin only.
-- **Uploads.** Media uploads accept video/audio files only (`.mp4`, `.mov`, `.webm`, `.mkv`, `.avi`, `.m4v`, `.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`), up to 800 MB; files over 90 MB upload in 5 MB chunks so proxies with body limits don't reject them. Subtitles accept `.vtt` / `.srt`. Stored media paths are confined to `public/`; project imports whitelist their SQL columns and remap references.
+- **Uploads.** Media uploads accept video/audio files only (`.mp4`, `.mov`, `.webm`, `.mkv`, `.avi`, `.m4v`, `.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`), up to 5 GB per file. Allow at least 90 MiB plus multipart overhead on the proxy for single-request uploads. Larger files use individually verified 5 MiB chunks. Subtitles accept `.vtt` / `.srt`. Stored media paths are confined to `public/`; project imports whitelist their SQL columns and remap references.
 - **Errors.** Unexpected server errors return a generic message; detail stays in the server log.
 - **Database location.** `database.sqlite` in the working directory, or set `MYA_DB_PATH`.
 
@@ -176,7 +187,8 @@ MyaStudio is a local-only server with no authentication, so it must never be exp
 ├── lib/
 │   ├── story.js               # Builds the shared story format from database rows
 │   ├── published-player.js    # HTML page that hosts the player (published + preview)
-│   ├── zip.js                 # Dependency-free zip writer for downloads
+│   ├── chunk-uploads.js       # Resumable media storage and cleanup
+│   ├── zip.js                 # Streaming ZIP and ZIP64 downloads
 │   ├── security.js            # Host/port/origin checks, headers, upload validation
 │   ├── movie-agent.js         # AI / offline story planner (classic editor)
 │   └── subtitles.js           # SRT → WebVTT

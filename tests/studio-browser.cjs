@@ -715,3 +715,86 @@ test('phone interaction designer fits and warns about collisions and skipped dec
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
     await button(dialog, 'Cancel').tap();
 });
+
+test('resume large footage after reload, browse originals and discard interrupted uploads', { timeout: 90000 }, async t => {
+    const page = await studio(t);
+    const big = path.join(dir, 'tracking-shot.mp4');
+    fs.copyFileSync(path.join(dir, 'public', 'studio', 'sample', 'hallway.mp4'), big);
+    // A legal MP4 free-space box exercises chunking without a large fixture in git.
+    const size = 91 * 1024 ** 2;
+    const pad = Buffer.alloc(8);
+    pad.writeUInt32BE(size - fs.statSync(big).size);
+    pad.write('free', 4);
+    fs.appendFileSync(big, pad);
+    fs.truncateSync(big, size);
+    await button(page, 'Edit a copy').click();
+    await page.getByRole('tab', { name: /Media/ }).click();
+    const input = page.locator('.library input[type=file]');
+    const card = page.locator('.upload-item');
+    const transferred = [];
+    page.on('response', response => {
+        if (response.url().endsWith('/api/upload/chunk') && response.ok()) transferred.push(response.status());
+    });
+    async function startAndPause() {
+        let release, block;
+        const resume = new Promise(resolve => { release = resolve; });
+        const blocked = new Promise(resolve => { block = resolve; });
+        await page.route('**/api/upload/chunk', async route => {
+            block();
+            await resume;
+            await route.continue();
+        }, { times: 1 });
+        try {
+            await input.setInputFiles(big);
+            await blocked;
+            await button(card, 'Pause').click();
+        } finally {
+            release();
+        }
+        await button(card, 'Resume').waitFor();
+        assert.match(await card.innerText(), /5.0 MB \/ 91.0 MB/);
+    }
+
+    await startAndPause();
+    page.on('dialog', dialog => dialog.accept());
+    await page.reload();
+    await button(card, 'Choose file').waitFor();
+    // Recover a transient failure and retry a lost final response without
+    // re-uploading any completed data or creating duplicate media.
+    await page.route('**/api/upload/chunk', route => route.abort(), { times: 1 });
+    await page.route('**/api/upload/complete', async route => {
+        const saved = await route.fetch();
+        await saved.dispose();
+        await route.abort();
+    }, { times: 1 });
+    await input.setInputFiles(big);
+    await button(card, 'Retry').click({ timeout: 40000 });
+    await card.waitFor({ state: 'detached' });
+    assert.equal(transferred.length, 19, 'previously verified chunks are not retransmitted');
+    await page.getByLabel('Sort source videos').selectOption('size');
+    assert.match(await page.locator('.media-card').first().innerText(), /91.0 MB/);
+    await page.getByLabel('Search source videos').fill('tracking-shot');
+    assert.equal(await page.locator('.media-card').count(), 1);
+    const movieId = page.url().split('/').pop();
+    const { videos } = await (await page.request.get(base + '/api/studio/' + movieId)).json();
+    assert.deepEqual(videos.filter(v => v.filename === 'tracking-shot.mp4').map(v => v.sizeBytes), [size]);
+    await button(page, 'Video actions').click();
+    assert.equal(await page.getByRole('link', { name: 'Download original' }).getAttribute('download'), 'tracking-shot.mp4');
+    await page.getByLabel('Search source videos').fill('');
+    await startAndPause();
+    const transferId = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(key => key.startsWith('mya.transfer.'));
+        return JSON.parse(localStorage.getItem(key)).uploadId;
+    });
+    const part = path.join(dir, 'uploads', 'chunks', transferId + '.part');
+    assert.ok(fs.existsSync(part));
+    await button(card, 'Cancel').click();
+    await card.waitFor({ state: 'detached' });
+    assert.ok(!fs.existsSync(part));
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('mya.transfer.'))), false);
+    assert.match(await page.evaluate(async () => {
+        const { uploadFile } = await import('/studio/api.js');
+        try { await uploadFile({ name: 'oversized.mp4', size: 5 * 1024 ** 3 + 1 }, 1); }
+        catch (err) { return err.message; }
+    }), /5 GB/);
+});

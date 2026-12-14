@@ -334,13 +334,21 @@ export const Cutter = {
         }
 
         // ---- Filmstrip -------------------------------------------------------------
-        let stripToken = 0;
+        let stripProbe = null;
+        function stopFilmstrip() {
+            if (!stripProbe) return;
+            stripProbe.removeAttribute('src');
+            stripProbe.load();
+            stripProbe = null;
+            state.stripLoading = false;
+        }
         async function buildStrip() {
-            const token = ++stripToken;
+            stopFilmstrip();
             state.strip = [];
             if (!video.value || !state.duration) return;
             state.stripLoading = true;
             const probe = document.createElement('video');
+            stripProbe = probe;
             probe.muted = true;
             probe.preload = 'auto';
             probe.src = proxyUrl.value || video.value.filepath;
@@ -354,10 +362,11 @@ export const Cutter = {
                 probe.addEventListener('error', () => resolve(false), { once: true });
                 setTimeout(() => resolve(probe.readyState >= 2), 10000);
             });
-            if (!ready || token !== stripToken) { state.stripLoading = false; return; }
+            if (probe !== stripProbe) return;
+            if (!ready) return stopFilmstrip();
             const frames = [];
             for (let i = 0; i < count; i++) {
-                if (token !== stripToken) return;
+                if (probe !== stripProbe) return;
                 const t = ((i + 0.5) / count) * state.duration;
                 await new Promise(resolve => {
                     const done = () => { probe.removeEventListener('seeked', done); resolve(); };
@@ -365,6 +374,7 @@ export const Cutter = {
                     probe.currentTime = t;
                     setTimeout(done, 2500);
                 });
+                if (probe !== stripProbe) return;
                 try {
                     const ratio = probe.videoWidth && probe.videoHeight ? probe.videoWidth / probe.videoHeight : 16 / 9;
                     canvas.width = Math.round(90 * ratio);
@@ -375,9 +385,7 @@ export const Cutter = {
                 }
                 if (i % 4 === 3 || i === count - 1) state.strip = frames.slice();
             }
-            probe.removeAttribute('src');
-            probe.load();
-            state.stripLoading = false;
+            stopFilmstrip();
         }
 
         // ---- Timeline dragging -------------------------------------------------
@@ -609,7 +617,7 @@ export const Cutter = {
             releaseProxy();
             state.unsupported = false;
             state.zoom = 1;
-            stripToken++;
+            stopFilmstrip();
             inspect();
         });
 
@@ -628,7 +636,7 @@ export const Cutter = {
             clearTimeout(historyTimer);
             window.removeEventListener('keydown', onKey);
             resizeObserver?.disconnect();
-            stripToken++;
+            stopFilmstrip();
             if (rafId) cancelAnimationFrame(rafId);
         });
         return {

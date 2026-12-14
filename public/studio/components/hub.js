@@ -2,6 +2,7 @@ import {
     store, loadProjects, createProject, createSample, renameProject, duplicateProject,
     deleteProject, exportProject, importProject, promptDialog, go, toast
 } from '../store.js';
+import { MAX_MEDIA_BYTES } from '../api.js';
 import { timeAgo, initials } from '../util.js';
 import { PreviewModal } from './preview.js';
 import { HelpModal } from './help.js';
@@ -72,8 +73,8 @@ export const ProjectHub = {
             const files = Array.from(list);
             footage.value.value = '';
             if (!files.length || creating.value) return;
-            if (files.some(file => !/\.(mp4|m4v|mov|mkv|avi|webm|mp3|wav|ogg|m4a|flac|aac)$/i.test(file.name) || !file.size || file.size > 800 * 1024 * 1024)) {
-                toast('Choose video or audio files up to 800 MB each. Use Import for a project file.', 'error');
+            if (files.some(file => !/\.(mp4|m4v|mov|mkv|avi|webm|mp3|wav|ogg|m4a|flac|aac)$/i.test(file.name) || !file.size || file.size > MAX_MEDIA_BYTES)) {
+                toast('Choose video or audio files up to 5 GB each. Use Import for a project file.', 'error');
                 return;
             }
             creating.value = true;
@@ -151,7 +152,7 @@ export const ProjectHub = {
                     @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="startWithMedia($event.dataTransfer.files)">
                     <span class="new-icon"><icon name="upload" /></span>
                     <strong>{{ creating ? 'Creating movie…' : 'Start with footage' }}</strong>
-                    <span>Drop videos here or <b>browse files</b></span>
+                    <span>Drop files or <b>browse</b> · up to 5 GB each</span>
                 </button>
                 <article v-for="project in sorted" :key="project.id" class="project-card">
                     <div class="project-poster">

@@ -1,6 +1,7 @@
 // Studio state and every action that talks to the server. Components read
 // from `store` and call these functions; nothing else mutates server data.
-import { api, uploadFile } from './api.js';
+import { api } from './api.js';
+import { queueTransfer, restoreTransfers } from './transfers.js';
 import { createSaveQueue } from './save-queue.mjs';
 import * as U from './util.js';
 
@@ -326,7 +327,8 @@ export async function openProject(id) {
         const data = await api.get(`/api/studio/${id}`);
         if (store.route.projectId !== id) return;
         applyStudioData(data);
-        store.leftTab = scenes.value.length ? 'scenes' : binClips.value.length ? 'clips' : 'media';
+        restoreTransfers(id, store.uploads);
+        store.leftTab = store.uploads.length ? 'media' : scenes.value.length ? 'scenes' : binClips.value.length ? 'clips' : 'media';
         if (initialUpload?.id === id) {
             const { files } = initialUpload;
             initialUpload = null;
@@ -517,7 +519,6 @@ export async function tidyLayout() {
 
 // ---- Media ----------------------------------------------------------------------
 
-let uploadSeq = 0;
 export async function uploadFiles(fileList, musicFor = null) {
     if (!store.project) return;
     const files = Array.from(fileList || []);
@@ -527,46 +528,32 @@ export async function uploadFiles(fileList, musicFor = null) {
     const projectId = store.project.id;
     const firstVideoBefore = store.videos.length === 0;
     let openedCutter = false;
-    for (const file of files) {
-        const item = reactive({ id: ++uploadSeq, name: file.name, progress: 0, phase: 'upload', error: '' });
-        store.uploads.push(item);
-        try {
-            const result = await uploadFile(file, projectId, (fraction, phase) => {
-                item.progress = fraction;
-                item.phase = phase;
-            });
-            if (result && result.type === 'audio') {
-                if (!store.audio.some(track => track.path === result.path)) {
-                    store.audio.push({ name: result.path.split('/').pop(), path: result.path, label: result.name });
-                }
-                if (musicFor && store.project?.id === projectId && clipById.value.has(musicFor.unique_id)) {
-                    updateScene(musicFor, { bgMusic: result.path }, { immediate: true });
-                }
-                toast(`Added music: ${result.name}`);
-            } else if (result && result.video) {
-                store.videos.push(result.video);
-                const clips = await api.get(`/api/studio/${projectId}`).then(data => data.clips).catch(() => null);
-                if (clips) {
-                    const known = new Set(store.clips.map(clip => clip.unique_id));
-                    clips.filter(clip => !known.has(clip.unique_id)).forEach(clip => store.clips.push(clip));
-                }
-                toast(`Uploaded ${file.name}`);
-                if (firstVideoBefore && !openedCutter && !scenes.value.length) {
-                    openedCutter = true;
-                    openCutter(result.video.id);
-                }
+    if (matchMedia('(max-width: 900px)').matches) store.mobilePanel = 'left';
+    const pending = files.map(file => queueTransfer(store.uploads, file, projectId, async result => {
+        if (store.project?.id !== projectId) return;
+        if (result?.type === 'audio') {
+            if (!store.audio.some(track => track.path === result.path)) {
+                store.audio.push({ name: result.path.split('/').pop(), path: result.path, label: result.name });
             }
-            store.uploads.splice(store.uploads.indexOf(item), 1);
-        } catch (err) {
-            item.error = err.message || 'Upload failed';
-            toast(item.error, 'error');
-            item.phase = 'error';
-            window.setTimeout(() => {
-                const index = store.uploads.indexOf(item);
-                if (index >= 0) store.uploads.splice(index, 1);
-            }, 9000);
+            if (musicFor && clipById.value.has(musicFor.unique_id)) {
+                updateScene(musicFor, { bgMusic: result.path }, { immediate: true });
+            }
+            toast('Added music: ' + result.name);
+        } else if (result?.video) {
+            if (!store.videos.some(video => video.id === result.video.id)) store.videos.push({ ...result.video, sizeBytes: file.size });
+            const clips = await api.get('/api/studio/' + projectId).then(data => data.clips).catch(() => null);
+            if (clips) {
+                const known = new Set(store.clips.map(clip => clip.unique_id));
+                clips.filter(clip => !known.has(clip.unique_id)).forEach(clip => store.clips.push(clip));
+            }
+            toast('Uploaded ' + file.name);
+            if (firstVideoBefore && !openedCutter && !scenes.value.length && !store.cutter) {
+                openedCutter = true;
+                openCutter(result.video.id);
+            }
         }
-    }
+    }, toast));
+    for (const run of pending) if (run) await run();
 }
 
 export async function deleteVideo(video) {
@@ -599,6 +586,7 @@ export function openCutter(videoId, sceneId = null) {
         toast('Upload a video first, then cut scenes from it.', 'info');
         return;
     }
+    store.mobilePanel = null;
     store.cutter = { videoId: video.id, sceneId };
 }
 
@@ -611,6 +599,17 @@ export async function renderEdit(edit, name, bin = false, original = null) {
         const ratio = original.duration > 0 ? clip.duration / original.duration : 1;
         for (const point of store.points[clip.unique_id] || []) {
             point.time = Math.min(clip.duration, point.time * ratio);
+        }
+        // Keep incoming branch times in sync with the server after a recut.
+        for (const list of Object.values(store.points)) {
+            for (const point of list) {
+                for (const choice of point.choices) {
+                    if (choice.to !== clip.unique_id) continue;
+                    choice.entryTime *= ratio;
+                    choice.previewStart *= ratio;
+                    if (choice.previewEnd != null) choice.previewEnd *= ratio;
+                }
+            }
         }
         Object.assign(original, clip);
     } else {

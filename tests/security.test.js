@@ -374,14 +374,16 @@ test('subtitle delete clears the database reference before removing the file', (
 });
 
 test('error paths sanitize unexpected server errors', () => {
-    const handler = sliceBetween(server, 'app.use((err, req, res, next) => {', 'const server = app.listen');
+    const handler = sliceBetween(server, 'function handleRequestError(err, req, res, next) {', 'const server = app.listen');
+    assert.ok(handler.includes('app.use(handleRequestError);'));
+    assert.ok(handler.includes('feedApp.use(handleRequestError);'));
     assert.match(handler, /statusCode >= 500 \? 'Server error'/);
     assert.doesNotMatch(handler, /error: err\.message/);
     const send = sliceBetween(server, 'function sendApiError(', 'function normalizeFilter');
-    // 5xx is still sanitized by default; only errors explicitly flagged
-    // safeToShow keep their message — and the only producer of that flag
-    // is runFfmpeg, whose detail is sanitized at the source (Nov 27, 2026).
+    // Only runFfmpeg can expose sanitized diagnostics. Storage failures
+    // must use a fixed message, independent of the filesystem error.
     assert.match(send, /statusCode >= 500 && !\(err && err\.safeToShow\)\) \? fallback/);
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../lib/chunk-uploads.js'), 'utf8'), /safeToShow/);
     assert.equal(server.match(/safeToShow = true/g).length, 1, 'only runFfmpeg may flag an error safe to show');
 });
 
