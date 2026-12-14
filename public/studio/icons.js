@@ -46,7 +46,7 @@ export const ICONS = {
     download: stroke('<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/>'),
     code: stroke('<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>'),
     rocket: stroke('<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M14.5 4.5C17 2 21 3 21 3s1 4-1.5 6.5L12 17l-5-5z"/><path d="M9 10H5l-2 3 4 1M14 15v4l-3 2-1-4"/>'),
-    sparkles: stroke('<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'),
+    sparkles: stroke('<path d="m10 3 2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4L10 3Z"/><path d="M19 2v6m-3-3h6m-2 12v4m-2-2h4"/>'),
     wand: stroke('<path d="M15 4V2M15 10V8M11 6h2M17 6h2M4 20 14 10"/>'),
     sliders: stroke('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
     panelLeft: stroke('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'),

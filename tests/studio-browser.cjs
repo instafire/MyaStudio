@@ -23,7 +23,7 @@ async function freePort() {
 test.before(async () => {
     fs.mkdirSync(scratch, { recursive: true });
     dir = fs.mkdtempSync(path.join(scratch, 'browser-'));
-    for (const asset of ['server.js', 'lib', 'public/index.html', 'public/player', 'public/studio', 'public/vendor', 'public/feed']) {
+    for (const asset of ['server.js', 'agent.js', 'package.json', 'lib', 'public/index.html', 'public/player', 'public/studio', 'public/vendor', 'public/feed']) {
         fs.cpSync(path.join(root, asset), path.join(dir, asset), { recursive: true });
     }
     const port = await freePort();
@@ -797,4 +797,53 @@ test('resume large footage after reload, browse originals and discard interrupte
         try { await uploadFile({ name: 'oversized.mp4', size: 5 * 1024 ** 3 + 1 }, 1); }
         catch (err) { return err.message; }
     }), /5 GB/);
+});
+
+test('pair an agent, copy settings, check draft activity and revoke it from the studio', async t => {
+    const page = await studio(t);
+    await page.evaluate(() => {
+        let text = '';
+        Object.defineProperty(navigator, 'clipboard', { value: {
+            writeText: async value => { text = value; }, readText: async () => text
+        } });
+    });
+    const dialog = page.getByRole('dialog', { name: 'AI agents' });
+    await button(page, 'AI agents').click();
+    await dialog.getByLabel('Connection name').fill('Editing room');
+    await dialog.getByRole('button', { name: /Create drafts/ }).click();
+    await button(dialog, 'Create connection').click();
+    await button(dialog, 'Copy configuration').click();
+    await button(dialog, 'Copied').waitFor();
+    const config = await page.evaluate(async () => JSON.parse(await navigator.clipboard.readText()).mcpServers.myastudio);
+    assert.equal(config.env.MYA_STUDIO_PORT, new URL(base).port);
+    assert.ok(!(await dialog.innerText()).includes(config.env.MYA_AGENT_TOKEN));
+    await dialog.getByLabel('Configuration', { exact: true }).selectOption('toml');
+    await button(dialog, 'Reveal').click();
+    assert.match(await dialog.getByLabel('Private configuration').inputValue(), /\[mcp_servers\.myastudio\.env\]/);
+    await button(dialog, 'Done').click();
+    const call = (name, args) => page.request.post(base + '/api/agents/call', {
+        headers: { Authorization: 'Bearer ' + config.env.MYA_AGENT_TOKEN }, data: { name, arguments: args }
+    });
+    const draft = await (await call('create_draft', { title: 'Studio agent review', sample: 'doors' })).json();
+    assert.ok(draft.projectId);
+    await button(dialog, 'Activity').click();
+    await button(dialog, 'Refresh').click();
+    await dialog.getByText('create draft').waitFor();
+    await dialog.getByRole('button', { name: /^Drafts/ }).click();
+    await dialog.getByText('Studio agent review', { exact: true }).waitFor();
+    await button(dialog, 'Take over').click();
+    await button(page.getByRole('dialog', { name: /Take over/ }), 'Take over').click();
+    await page.locator('.node-head').first().waitFor();
+    await button(page, 'AI agents').click();
+    await button(dialog, 'Revoke').click();
+    await button(page.getByRole('dialog', { name: /Revoke Editing room/ }), 'Revoke').click();
+    await dialog.getByText('Create a connection to use your own agent.').waitFor();
+    assert.equal((await call('studio_status', {})).status(), 401);
+    await button(dialog, 'Close').click();
+    await button(page, 'All movies').click();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await button(page, 'AI agents').click();
+    await dialog.getByLabel('Connection name').waitFor();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok(await page.locator('.hub-nav').evaluate(el => el.scrollWidth <= el.clientWidth));
 });

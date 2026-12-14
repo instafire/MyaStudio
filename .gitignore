@@ -7,6 +7,8 @@ node_modules/
 .claude/
 .agents/
 uploads/
+agent-inbox/
+.mya-agent*.json
 published_builds/
 *.sqlite
 *.sqlite3
@@ -68,6 +70,7 @@ public/exports/*
 !docs/screenshots/clip-timing.png
 !docs/screenshots/paths.png
 !docs/screenshots/transfers.png
+!docs/screenshots/agents.png
 !docs/screenshots/cutter-mobile.png
 *.gif
 *.webp

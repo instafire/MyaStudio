@@ -93,11 +93,12 @@ export const ProjectHub = {
         };
     },
     template: `
-    <div class="hub" :inert="!!(store.preview || store.dialog || store.helpOpen)">
+    <div class="hub" :inert="!!(store.preview || store.dialog || store.helpOpen || store.agentsOpen)">
         <header class="hub-header">
             <nav class="hub-inner hub-nav" aria-label="Studio">
                 <a class="brand" href="#/"><span class="brand-mark"><icon name="logo" /></span>MyaStudio</a>
                 <span class="grow"></span>
+                <button class="btn btn-ghost hub-agents" type="button" @click="store.agentsOpen = true" title="AI agents" aria-label="AI agents"><icon name="sparkles" /><span>AI agents</span></button>
                 <button class="btn btn-ghost guide" type="button" @click="store.helpOpen = true" aria-label="Studio guide"><icon name="help" /><span>Studio guide</span></button>
                 <span class="topbar-divider"></span>
                 <button class="btn import-btn" aria-label="Import project" title="Import project file" type="button" @click="importInput.click()"><icon name="upload" />Import<span> project</span></button>

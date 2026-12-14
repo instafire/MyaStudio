@@ -56,7 +56,7 @@ export const Editor = {
             store.mobilePanel = 'right';
         };
 
-        const overlay = computed(() => !!(store.interaction || store.captionEditor || store.cutter || store.pathsOpen || store.preview || store.publishOpen || store.dialog || store.helpOpen));
+        const overlay = computed(() => !!(store.interaction || store.captionEditor || store.cutter || store.pathsOpen || store.preview || store.publishOpen || store.dialog || store.helpOpen || store.agentsOpen));
         watch(overlay, active => {
             if (active) document.querySelectorAll('.scene-preview video, .bin-card video').forEach(video => video.pause());
         });
@@ -160,6 +160,7 @@ export const Editor = {
             <button class="btn btn-sm health-btn" :class="health.cls" type="button" @click="showOverview" title="Story check" :aria-label="'Story check, ' + health.label">
                 <icon :name="health.icon" /><span class="hide-md">{{ health.label }}</span>
             </button>
+            <button class="icon-btn hide-sm" type="button" title="AI agents" aria-label="AI agents" @click="store.agentsOpen = true"><icon name="sparkles" /></button>
             <button class="icon-btn hide-sm" type="button" title="Help and shortcuts (?)" aria-label="Help" @click="store.helpOpen = true"><icon name="help" /></button>
             <span class="topbar-divider hide-sm"></span>
             <button class="btn paths-btn" type="button" @click="store.pathsOpen = true" title="Explore story paths and export MP4" aria-label="Paths"><icon name="branch" /><span class="hide-sm">Paths</span></button>

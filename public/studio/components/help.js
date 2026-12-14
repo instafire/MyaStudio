@@ -25,6 +25,7 @@ export const HelpModal = {
             <div><b>Design interaction</b><span>Reorder answers and set the decision time. Choose On-screen hotspots to place answers directly on the shot. Drag a pin or select it and use the arrow keys.</span></div>
             <div><b>Clip timing</b><span>Set the hover preview range, pick a thumbnail and choose when the destination starts. These settings apply to a single choice.</span></div>
             <div><b>Test choice</b><span>Jump straight to a decision with no flags set. Use Paths to test a decision with previous answers in place.</span></div>
+            <div><b>AI agents</b><span>Use the sparkle button in the movie library to pair an MCP agent. Choose read-only access or let it create a draft. Open Drafts to preview or take over a copy.</span></div>
             <div><b>Paths</b><span>Find routes to endings, test decisions and mark routes reviewed on this device. Export one route as a video or add it to Media for a new cut.</span></div>
             <div><b>Continue</b><span>The scene flows straight into another one, with no choice. Good for joining paths back together.</span></div>
             <div><b>Ending</b><span>A scene that finishes the movie. Name your endings; viewers see how many they've found.</span></div>

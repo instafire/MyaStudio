@@ -4,6 +4,8 @@
 
 Upload your videos, cut them into scenes, connect the scenes with choices, preview every path, and publish a self-contained player.
 
+**[Connect your AI agent](docs/agents.md)** to inspect footage, cut an independent draft and check every reachable ending using local MCP tools or the CLI.
+
 ![Last Signal in MyaStudio with seven scenes, four endings and a live story check](docs/screenshots/studio.png)
 
 [Browse the movie library](docs/screenshots/movies.png) · [Trim a scene on a phone](docs/screenshots/cutter-mobile.png) · [See a viewer decision](docs/screenshots/choice-mobile.png)
@@ -114,6 +116,14 @@ Open **Paths** beside Preview. Select an ending to see the shots, times, decisio
 
 The explorer follows choices available at each prompt, including remembered flags, automatic links and detours. It reports repeated loops and choices or endings it could not reach. Large projects may show partial results. The limits are 128 paths, 512 choice sequences and 96 steps per path. MP4 export supports 32 video segments per route. The player itself has no route search limit.
 
+## AI agents
+
+Open **AI agents** on the home screen. Choose a movie and select **Read only** or **Create drafts**. Copy the one-time connection configuration into a trusted local MCP client. The editor can also generate a PowerShell setup command.
+
+![Connection controls for a local agent working on a draft](docs/screenshots/agents.png)
+
+Try asking your agent to cut a branching trailer, review captions or find unreachable endings. You can review its work under **Drafts**, take over editing and decide when to publish. Agents can receive movie content and frames. See the [setup instructions, 23 tools, examples and access limits](docs/agents.md).
+
 ## Uploading large files
 
 ![Media panel showing a 5 GB upload, transfer speed, estimated time and source video sizes](docs/screenshots/transfers.png)
@@ -169,7 +179,7 @@ Drop video or music into **Media** or start a movie with your footage. Each file
 
 ## 🔒 Security & deployment
 
-MyaStudio is a local-only server with no authentication, so it must never be exposed directly to a network you don't trust:
+The editor and its ordinary API are intended for a trusted local computer. They have no account authentication. Connection tokens cover the agent tools only. Keep the studio private and block the entire `/api/agents` path on proxies.
 
 - **Loopback only.** `HOST` / `FEED_HOST` default to `127.0.0.1` and the server refuses any other bind address. `PORT` / `FEED_PORT` must be decimal ports 1–65535.
 - **Reverse proxy, not a public bind.** To reach the studio from outside the machine, put a reverse proxy (nginx, an SSH `-R` tunnel) in front of the loopback ports and set `TRUSTED_ORIGINS` to the public origin(s), e.g. `TRUSTED_ORIGINS=https://myastudio.example.com`. Browser requests from other origins are rejected, and state-changing API requests must use JSON or multipart media bodies.
@@ -184,7 +194,11 @@ MyaStudio is a local-only server with no authentication, so it must never be exp
 
 ```
 ├── server.js                  # Express API, SQLite schema, ffmpeg rendering, publishing
+├── agent.js                   # Local MCP server and JSON CLI
 ├── lib/
+│   ├── agent-access.js        # Connection permissions, handoff and history
+│   ├── agent-actions.js       # Movie operations for paired agents
+│   ├── agent-contract.js      # Shared tool schemas
 │   ├── story.js               # Builds the shared story format from database rows
 │   ├── published-player.js    # HTML page that hosts the player (published + preview)
 │   ├── chunk-uploads.js       # Resumable media storage and cleanup
@@ -223,7 +237,7 @@ npm run test:browser
 
 The browser tests run a separate copy of the app with temporary media and a fresh database. If your Chromium build lacks H.264 or AAC, install Google Chrome and set `MYA_TEST_BROWSER=chrome` as in CI. They exercise sequence editing, reuse, captions, proxy playback, draft restoration, desktop and phone layouts, branching in both samples, menu placement, transparent menus, hotspot placement, custom thumbnails, timed hover and touch previews, branch start times, text-only choices, countdown pause, dragging a connection, editing choices, upload and cutting, autosave recovery, publishing, ZIP download, resume and playback in the feed.
 
-The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
+The agent tests launch a real MCP client and an isolated Studio to check permissions, frame inspection, cutting, branching, rendering, handoff and revocation. The Node suite covers the playback engine and story check, story building, the published page, security helpers, the zip writer, and an end-to-end run against a real server (sample story, scene settings, choices, preview, publish, zip, upload, cut, re-trim and shot detection) on a temporary database.
 
 ---
 

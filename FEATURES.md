@@ -1,5 +1,7 @@
 # Mya Studio — Complete Feature Specification
 
+**[AI agents](docs/agents.md)** can use the local MCP server and CLI to inspect movies, sample frames, edit separate drafts, add interactive choices, validate routes and hand off work for owner review. The connection panel offers movie scoping, an optional video inbox, activity history and revocation.
+
 This document catalogs every feature of the current Mya Studio application in full detail. Use this as the source of truth when rebuilding — every feature listed here must be present in the new version, or intentionally replaced with something better.
 
 ---

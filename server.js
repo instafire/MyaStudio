@@ -48,6 +48,7 @@ try {
     console.error(`Refusing to start: ${err.message}`);
     process.exit(1);
 }
+const agentAccess = require('./lib/agent-access');
 const app = express();
 const feedApp = express();
 
@@ -194,6 +195,7 @@ let db;
     for (const column of ['logic_name', 'bg_music_url']) {
         try { await db.exec(`ALTER TABLE clips DROP COLUMN ${column}`); } catch (e) {}
     }
+    await agentAccess.initialize(db);
     await reconcileMediaRecords();
     await reconcilePublishedMovies();
     
@@ -1231,6 +1233,7 @@ app.use('/api', (req, res, next) => {
     res.on('finish', () => {
         if (res.statusCode >= 400 || !db) return;
         const body = req.body || {};
+        if (req.originalUrl.startsWith('/api/agents') || ['/api/video/inspect', '/api/video/detect-scenes'].includes(req.originalUrl)) return;
         if (req.originalUrl.startsWith('/api/analytics/') || /^\/api\/upload\/(chunk|status|cancel)$/.test(req.originalUrl)) return;
         const fromProjectRoute = /^\/project\/(rename|settings|start_clip|update)$/.test(req.path) ? body.id : null;
         const projectId = Number(body.projectId || fromProjectRoute || 0);
@@ -1253,6 +1256,11 @@ app.use('/api', security.requireMutationContentType, (req, res, next) => {
     } catch (err) {
         next(err);
     }
+});
+
+agentAccess.install(app, {
+    host: HOST, port: PORT, database: () => db, project: getProjectOrThrow, story: projectStory,
+    context: getMovieAgentContext, video: getVideoOrThrow, finalize: finalizeUploadedMedia
 });
 
 feedApp.use('/api', security.requireMutationContentType, (req, res, next) => {
@@ -1586,6 +1594,8 @@ app.post('/api/project/delete', async (req, res) => {
             await db.run('DELETE FROM edges WHERE project_id = ?', [id]);
             await db.run('DELETE FROM clips WHERE project_id = ?', [id]);
             await db.run('DELETE FROM videos WHERE project_id = ?', [id]);
+            await db.run('DELETE FROM agent_drafts WHERE project_id = ?', [id]);
+            await db.run('DELETE FROM agent_connections WHERE scope_id = ?', [id]);
             await db.run('DELETE FROM projects WHERE id = ?', [id]);
             await db.exec('COMMIT');
         } catch (err) {
