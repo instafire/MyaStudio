@@ -101,6 +101,10 @@ In **Design interaction**, select a choice linked to a scene and open **Clip tim
 4. Set the in and out times, then drag the marker or use the arrow keys. For motion, enable **Move marker over time** and place both endpoints. **Always show title** keeps the title visible beside the icon.
 5. Select **Save moments** and **Preview**. Up to 24 moments can live on a scene or saved clip. **Copy moments from…** adds another clip’s markers and scales their times. Recutting also scales times, so check placement after changing the picture.
 
+Hints use centered text on a transparent background. On wide screens the text opens opposite the marker. Portrait phones use the space below the picture when it fits. Scroll longer notes, then tap the picture or press **Esc** to resume.
+
+[See a desktop hint](docs/screenshots/hint-desktop.png) · [See a phone hint](docs/screenshots/hint-phone.png)
+
 A decision hides markers until the viewer makes a choice. Opening a marker pauses the movie and preserves the viewer’s route. **Discoveries** (bookmark icon or **J**) shows items available now and those already opened. Viewers can hide the markers there and revisit the journal at the end. Published movies remember finds in browser storage across replays. Studio previews start fresh.
 
 Interactive exports include the linked bonus media. A linear MP4 follows the chosen route without markers or side trips. To replace a bonus, change its link and republish the movie.

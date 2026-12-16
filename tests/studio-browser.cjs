@@ -899,6 +899,16 @@ test('interactive moments pause and resume, journal finds and play saved bonus v
     await button(player, 'Play or pause').press('k');
     await clue.click();
     await player.getByText('The tag reads <secret>.', { exact: true }).waitFor();
+    assert.equal(await player.locator('.mp-scrim').isVisible(), false);
+    assert.ok(await player.locator('.mp-moment-overlay').evaluate(layer => {
+        const panel = layer.querySelector('.mp-discovery-panel');
+        const rect = panel.getBoundingClientRect();
+        return rect.left > layer.clientWidth / 2 && rect.bottom < layer.clientHeight / 2 &&
+            [layer, ...panel.querySelectorAll('*'), panel].every(el => {
+                const style = getComputedStyle(el);
+                return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none' && style.backdropFilter === 'none';
+            });
+    }), 'The clue is transparent, away from the pin and clear of the subtitles');
     const held = await active.evaluate(v => v.currentTime);
     await button(player, 'All discoveries').click();
     await player.getByText('1 of 1 collected').waitFor();
@@ -940,4 +950,40 @@ test('interactive moments pause and resume, journal finds and play saved bonus v
     await page.keyboard.press('j');
     await page.locator('.mp-discovery-row').getByText('An extra').waitFor();
     assert.equal(await page.getByText('Brass key').count(), 0);
+});
+
+test('long hints stay clear of the picture on portrait phones and keep the return control in view', async t => {
+    const page = await studio(t, 390, 844, true);
+    await button(page, 'Edit a copy').click();
+    await page.locator('.node-head').first().waitFor({ state: 'attached' });
+    const projectId = page.url().split('/').pop();
+    const { project } = await (await page.request.get(base + '/api/studio/' + projectId)).json();
+    const saved = await page.request.post(base + '/api/scene/update', { data: {
+        projectId, id: project.start_clip_id, moments: [{
+            type: 'note', title: 'Field notes', body: 'Signal. '.repeat(100), start: 0, end: 5, x: 78, y: 45
+        }]
+    } });
+    assert.ok(saved.ok());
+    await button(page, 'Preview').click();
+    const player = page.frameLocator('iframe');
+    const note = button(player, 'Story note — Field notes');
+    await note.tap();
+    const panel = player.locator('.mp-discovery-panel');
+    await player.locator('.mp-moment-overlay.is-below').waitFor();
+    assert.ok(await panel.evaluate(el => {
+        const film = document.querySelector('.mp-video.is-active');
+        const height = film.clientWidth * film.videoHeight / film.videoWidth;
+        const bottom = height + (film.clientHeight - height) * .38;
+        const rect = el.getBoundingClientRect();
+        return rect.top >= bottom && rect.bottom <= film.clientHeight && el.scrollWidth <= el.clientWidth;
+    }));
+    const text = player.locator('.mp-discovery-content');
+    assert.equal(await text.getAttribute('tabindex'), '0');
+    assert.ok(await text.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
+    await page.setViewportSize({ width: 844, height: 390 });
+    await player.locator('.mp-moment-overlay.is-left:not(.is-below)').waitFor();
+    const box = await panel.boundingBox();
+    assert.ok(box.x + box.width < 422 && box.y + box.height < 230);
+    await button(player, 'Back to movie').tap();
+    await note.waitFor();
 });

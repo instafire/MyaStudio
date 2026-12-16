@@ -7,7 +7,7 @@
         collect: '<path d="m12 2 3.1 6.4 7 .9-5 5 1.1 7-6.2-3.4-6.2 3.4 1.1-7-5-5 7-.9z"/>',
         clip: '<path d="m8 5 11 7-11 7Z" fill="currentColor"/>',
         book: '<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/>',
-        close: '<path d="m6 6 12 12M6 18 18 6"/>'
+        resume: '<path d="m7 4 13 8-13 8Z" fill="currentColor"/>'
     };
     const icon = type => '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">' + paths[type] + '</svg>';
 
@@ -34,15 +34,24 @@
             const width = root.clientWidth, height = root.clientHeight;
             const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
             const w = video.videoWidth * scale, h = video.videoHeight * scale;
-            // Match the player's object-position on portrait phones as well as desktops.
-            const pos = getComputedStyle(video).objectPosition.split(' ');
+            // Read the final alignment, even mid-transition when rotating a phone.
+            const alignment = getComputedStyle(video).getPropertyValue('--mp-film-y') || '50%';
+            const top = (height - h) * parseFloat(alignment) / 100;
+            // Use the letterbox when there is room for the text outside the shot.
+            const below = height - top - h;
+            modal.classList.toggle('is-below', below >= 210 && width < height);
+            modal.style.setProperty('--film-bottom', (top + h) + 'px');
             Object.assign(pins.style, {
                 width: w + 'px', height: h + 'px',
-                left: (width - w) * parseFloat(pos[0]) / 100 + 'px',
-                top: (height - h) * parseFloat(pos[1]) / 100 + 'px'
+                left: (width - w) / 2 + 'px',
+                top: top + 'px'
             });
         }
-        const observer = new ResizeObserver(fit);
+        function allowScroll() {
+            const content = modal.querySelector('.mp-discovery-content');
+            if (content) content.tabIndex = content.scrollHeight > content.clientHeight ? 0 : -1;
+        }
+        const observer = new ResizeObserver(() => { fit(); allowScroll(); });
         observer.observe(root);
 
         function update() {
@@ -59,7 +68,7 @@
                 }
                 if (!node) {
                     node = h('button', { type: 'button', class: 'mp-discovery-pin', 'data-kind': item.type,
-                        'aria-label': typeNames[item.type] + ' — ' + item.title, title: item.title,
+                        'aria-label': typeNames[item.type] + ' — ' + item.title,
                         on: { click: () => open(item) } }, [
                         h('span', { html: icon(item.type) }), h('strong', { text: item.title, class: item.label ? 'is-visible' : '' })
                     ]);
@@ -115,6 +124,7 @@
                 };
                 for (const event of ['play', 'pause', 'seeked', 'volumechange']) player.addEventListener(event, sync);
             }
+            player.addEventListener('loadedmetadata', allowScroll, { once: true });
             player.addEventListener('error', () => {
                 if (!player.isConnected) return;
                 music?.pause();
@@ -131,42 +141,52 @@
                 root.classList.add('mp-reading');
             }
             releaseMedia();
-            const exit = h('button', { class: 'mp-icon-btn', type: 'button', 'aria-label': 'Close discovery', html: icon('close'), on: { click: () => close() } });
+            const kind = item?.type || 'book';
             const panel = h('div', { class: 'mp-discovery-panel' });
+            const content = h('div', { class: 'mp-discovery-content' });
+            modal.dataset.kind = kind;
+            const marker = live.has(item) && !locked ? window.MyaStory.momentPosition(item, video.currentTime) : null;
+            modal.classList.toggle('is-left', marker?.x > 50);
+            modal.classList.toggle('is-low', marker?.y < 40);
             if (item && !found.has(item.key)) {
                 found.add(item.key);
                 save(Array.from(found));
                 emit('discovery', { sceneId: item.sceneId, momentId: item.id, kind: item.type });
             }
             const count = clues.length ? clues.filter(m => found.has(m.key)).length + ' of ' + clues.length + ' collected' : known().length + ' of ' + items.length + ' opened';
-            panel.append(h('div', { class: 'mp-discovery-head' }, [
-                h('span', { class: 'mp-eyebrow', text: item ? typeNames[item.type] : count }), exit
+            const eyebrow = kind === 'collect' || !item ? count : typeNames[kind];
+            content.append(h('div', { class: 'mp-discovery-head' }, [
+                h('span', { html: icon(kind) }), h('span', { text: eyebrow })
             ]));
-            panel.append(h('h2', { id: 'mp-discovery-heading', text: item ? item.title : 'Discoveries' }));
+            content.append(h('h2', { id: 'mp-discovery-heading', text: item ? item.title : 'Discoveries' }));
             if (item) {
-                if (item.media?.src) panel.append(bonus(item.media));
-                if (item.body) panel.append(h('p', { text: item.body }));
-                if (item.type === 'collect') panel.append(h('small', { text: count }));
-                panel.append(h('button', { class: 'mp-btn mp-btn-ghost', type: 'button', text: 'All discoveries', on: { click: () => open() } }));
+                if (item.media?.src) content.append(bonus(item.media));
+                if (item.body) content.append(h('p', { text: item.body }));
             } else {
                 if (!locked) {
                     const toggle = h('input', { type: 'checkbox', checked: showPins,
                         on: { change: () => { showPins = toggle.checked; } } });
-                    panel.append(h('label', { class: 'mp-pin-switch' }, [toggle, 'Show markers on the picture']));
+                    content.append(h('label', { class: 'mp-pin-switch' }, [toggle, 'Show markers on the picture']));
                 }
                 const list = new Set([...(locked ? [] : live.keys()), ...known()]);
-                if (!list.size) panel.append(h('p', { text: 'Look for small markers in the film. Open one to save it here.' }));
+                if (!list.size) content.append(h('p', { text: 'Look for small markers in the film. Open one to save it here.' }));
                 for (const m of list) {
-                    panel.append(h('button', { class: 'mp-discovery-row', type: 'button', on: { click: () => open(m) } }, [
+                    content.append(h('button', { class: 'mp-discovery-row', type: 'button', on: { click: () => open(m) } }, [
                         h('span', { html: icon(m.type) }), h('b', { text: m.title }), h('small', { text: !locked && live.has(m) ? 'On screen' : typeNames[m.type] })
                     ]));
                 }
             }
-            panel.append(h('button', { class: 'mp-btn mp-btn-primary', type: 'button', text: 'Back to movie', on: { click: () => close() } }));
+            const action = (symbol, text, click) => h('button', { type: 'button', on: { click } }, [
+                h('span', { html: icon(symbol) }), text
+            ]);
+            const back = action('resume', 'Back to movie', () => close());
+            const actions = h('div', { class: 'mp-discovery-actions' }, [back]);
+            if (item) actions.append(action('book', 'All discoveries', () => open()));
+            panel.append(content, actions);
             modal.replaceChildren(panel);
             modal.hidden = false;
-            modal.scrollTop = 0;
-            exit.focus({ preventScroll: true });
+            allowScroll();
+            back.focus({ preventScroll: true });
             modal.querySelector('video')?.play().catch(() => {});
         }
 
@@ -196,7 +216,7 @@
                 }
                 if (event.key === 'Escape') { event.preventDefault(); close(); }
                 if (event.key === 'Tab') {
-                    const fields = modal.querySelectorAll('button,video,input');
+                    const fields = modal.querySelectorAll('button,video,input,[tabindex="0"]');
                     const first = fields[0], last = fields[fields.length - 1];
                     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
                     if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
