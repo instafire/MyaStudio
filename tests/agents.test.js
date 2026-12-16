@@ -133,6 +133,10 @@ test('real MCP session inspects frames, edits only an independent copy, checks p
     const { clip } = await edit('add_scene', { clipId: cut.clip.id });
     await edit('update_scene', { sceneId: clip.id, isEnding: true, endingTitle: 'Home' });
     const sceneId = copy.startSceneId;
+    const extra = await edit('set_moments', { sceneId, moments: [
+        { type: 'clip', title: 'A postcard', clipId: cut.clip.id, start: 0, end: 1, x: 30, y: 60 }
+    ] });
+    assert.equal(extra.clip.moments[0].clipId, cut.clip.id);
     await edit('set_captions', { sceneId, cues: [{ start: 0, end: 1, text: 'Hello there' }] });
     assert.match((await invoke('read_captions', { projectId: id, sceneId })).vtt, /Hello there/);
     await call(key, 'set_choices', { projectId: id, revision, sceneId, points: [

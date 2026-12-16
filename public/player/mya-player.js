@@ -210,6 +210,31 @@
         let dragging = false;
         let usingKeyboard = false;
         let destroyed = false;
+        let timeoutDeadline = 0;
+        const moments = window.MyaMoments?.({
+            h, root, topActions, engine, prefs, emit, preview: isPreview, hold: holdMovie,
+            read: () => isPreview ? [] : storageGet(storageBase + ':discoveries'),
+            save: keys => { if (!isPreview) storageSet(storageBase + ':discoveries', keys); }
+        });
+
+        function holdMovie() {
+            const player = activeVideo;
+            const playing = player && !player.paused && !ended;
+            const musicPlaying = !music.paused;
+            const left = sceneTimeoutTimer ? Math.max(1, timeoutDeadline - performance.now()) : 0;
+            clearSceneTimeout();
+            player?.pause();
+            music.pause();
+            saveProgress(true);
+            return () => {
+                if (destroyed || ended || player !== activeVideo) return;
+                if (left) startSceneTimeout(engine.currentScene(), left);
+                if (playing) player.play().catch(() => openLayer(tapLayer));
+                if (musicPlaying) music.play().catch(() => {});
+                startLoop();
+                showControls();
+            };
+        }
 
         function emit(type, detail) {
             const payload = Object.assign({ type }, detail || {});
@@ -239,6 +264,7 @@
             controls.setAttribute('aria-hidden', String(controls.inert));
             choicesEl.inert = covered || !choice;
             hit.inert = covered;
+            moments?.block(covered || !!choice);
         }
         function openLayer(layer) {
             layer.classList.add('is-open');
@@ -381,12 +407,14 @@
         async function showScene(sceneId, time, showPointId) {
             const scene = engine.scene(sceneId);
             if (!scene) return run(engine.sceneEnded());
+            moments?.close(false);
             const token = ++transitionToken;
             closeChoices();
             closeLayer(endLayer);
             closeLayer(tapLayer);
             closeLayer(errorLayer);
             closeLayer(startLayer);
+            moments?.block(true);
             ended = false;
             pausedByUser = false;
             clearSceneTimeout();
@@ -450,12 +478,17 @@
             ccBtn.setAttribute('aria-pressed', prefs.captions ? 'true' : 'false');
             renderMarkers(scene);
             renderFlags();
+            moments?.setScene(scene, activeVideo);
+            syncLayers();
         }
 
         function renderMarkers(scene) {
             markersEl.innerHTML = '';
             const duration = sceneDuration();
             if (!(duration > 0)) return;
+            for (const item of scene.moments || []) {
+                markersEl.append(h('span', { class: 'mp-moment-range', style: 'left:' + item.start / duration * 100 + '%;width:' + (item.end - item.start) / duration * 100 + '%' }));
+            }
             engine.pointsFor(scene.id).forEach(point => {
                 const left = Math.max(0.5, Math.min(99.5, (point.time / duration) * 100));
                 markersEl.appendChild(h('span', { class: 'mp-marker', style: 'left:' + left + '%' }));
@@ -477,14 +510,16 @@
             return scene ? scene.duration : 0;
         }
 
-        function startSceneTimeout(scene) {
+        function startSceneTimeout(scene, wait) {
             clearSceneTimeout();
             if (!scene.timeout) return;
+            wait ??= scene.timeout.seconds * 1000;
+            timeoutDeadline = performance.now() + wait;
             const sceneId = scene.id;
             sceneTimeoutTimer = window.setTimeout(() => {
                 if (engine.state.sceneId !== sceneId || ended || (choice && choice.chosen)) return;
                 run(engine.followTimeout());
-            }, scene.timeout.seconds * 1000);
+            }, wait);
         }
         function clearSceneTimeout() {
             if (sceneTimeoutTimer) window.clearTimeout(sceneTimeoutTimer);
@@ -522,7 +557,8 @@
             if (!rafId && !destroyed) rafId = window.requestAnimationFrame(tick);
         }
         function check() {
-            if (!activeVideo || activeVideo._sceneId !== engine.state.sceneId) return;
+            if (!activeVideo || activeVideo._sceneId !== engine.state.sceneId || moments?.opened) return;
+            moments?.update();
             if (!choice && !ended && !dragging) {
                 const command = engine.pointDue(activeVideo.currentTime || 0);
                 if (command) openChoices(command.point, command.choices);
@@ -896,9 +932,9 @@
             if (!choice) return;
             stopChoicePreview();
             choice = null;
-            syncLayers();
             pinObserver?.disconnect();
             root.classList.remove('mp-choosing', 'mp-menu-top', 'mp-pinned');
+            syncLayers();
             choicesEl.classList.remove('is-open', 'has-chosen');
             choicesEl.setAttribute('aria-hidden', 'true');
             window.setTimeout(() => { if (!choice) choiceList.innerHTML = ''; }, 280);
@@ -940,6 +976,7 @@
                 actions.push(h('button', { class: 'mp-btn mp-btn-ghost', type: 'button', html: ICONS.restart + '<span>Start over</span>', on: { click: () => { const command = freshCommand(); unlockMedia(command && command.sceneId); run(command); } } }));
             }
             const chips = [h('span', { class: 'mp-chip', text: 'You decide what happens' })];
+            if (moments) chips.push(h('span', { class: 'mp-chip', text: 'Discoveries · J' }));
             if (totalEndings > 1) chips.push(h('span', { class: 'mp-chip', text: totalEndings + ' endings' }));
             if (found.length) chips.push(h('span', { class: 'mp-chip', text: 'Found ' + found.length + ' of ' + Math.max(found.length, totalEndings) }));
             startLayer.appendChild(h('div', { class: 'mp-start-inner' }, [
@@ -954,6 +991,7 @@
         }
 
         function showEnd(ending) {
+            moments?.close(false);
             ended = true;
             closeChoices();
             clearSceneTimeout();
@@ -995,6 +1033,7 @@
                 children.push(list);
             }
             const actions = [];
+            if (moments) actions.push(moments.endButton());
             if (engine.canGoBack()) {
                 actions.push(h('button', { class: 'mp-btn mp-btn-ghost', type: 'button', html: ICONS.undo + '<span>Back to last choice</span>', on: { click: () => goBack() } }));
             }
@@ -1012,6 +1051,7 @@
         }
 
         function showError(scene) {
+            moments?.close(false);
             setBuffering(false);
             errorLayer.innerHTML = '';
             const name = scene ? scene.name : 'this scene';
@@ -1079,6 +1119,7 @@
         }
 
         function togglePlay() {
+            if (moments?.opened) return;
             if (!activeVideo || ended) return;
             // A held frame has no media playback to resume. In particular,
             // calling play() after 'ended' would replay the entire scene.
@@ -1294,8 +1335,9 @@
         function onKey(event) {
             if (destroyed) return;
             const target = event.target;
-            if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && target !== volumeInput) return;
+            if (!moments?.opened && target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && target !== volumeInput) return;
             if (event.metaKey || event.ctrlKey || event.altKey) return;
+            if (moments?.key(event)) return;
             usingKeyboard = true;
             const key = event.key;
             if (choice && !choice.chosen && /^[1-9]$/.test(key)) {
@@ -1423,6 +1465,7 @@
             choose: index => { if (choice && choice.choices[index]) pick(choice.choices[index], false); },
             destroy() {
                 destroyed = true;
+                moments?.destroy();
                 pinObserver?.disconnect();
                 stopChoicePreview();
                 if (rafId) window.cancelAnimationFrame(rafId);

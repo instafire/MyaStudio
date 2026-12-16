@@ -113,7 +113,7 @@ export const ProjectHub = {
                 <div class="showcase-copy">
                     <div class="sample-kicker"><icon name="branch" />Interactive sample</div>
                     <h1>{{ feature.title }}</h1>
-                    <div class="sample-stats"><span>{{ feature.scenes }} scenes</span><span>{{ feature.choices }} choices</span><span>{{ feature.endings }} endings</span></div>
+                    <div class="sample-stats"><span>{{ feature.scenes }} scenes</span><span>{{ feature.choices }} choices</span><span>{{ feature.endings }} endings</span><span v-if="sample==='signal'">3 hidden clues</span></div>
                     <p>{{ feature.synopsis }}</p>
                     <div class="row">
                         <button class="btn btn-primary" type="button" @click="play"><icon name="play" />Play sample</button>

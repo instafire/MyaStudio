@@ -118,6 +118,14 @@ This document catalogs every feature of the current Mya Studio application in fu
 
 ---
 
+### 3.7 Interactive moments and discoveries
+
+- Turn source markers into timed notes, collectible clues or linked bonus clips. Account for cuts, repeated shots, speed and dissolves.
+- Position a marker on the picture, optionally animate it between two positions, and choose whether to keep the title visible.
+- Copy, duplicate, undo, redo and search by title. Save on scenes or reusable clips. Recutting adjusts times proportionally.
+- Pause for optional content and resume the same route. Review discoveries with **J**, hide markers or check collectible progress at the ending.
+- Include linked media in the offline player and protect referenced clips from deletion. See the [editor guide](README.md#interactive-moments) and [agent guide](docs/agents.md#add-optional-discoveries).
+
 ## 4. Visual Graph Builder
 
 ### 4.1 Canvas

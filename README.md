@@ -4,6 +4,8 @@
 
 Upload your videos, cut them into scenes, connect the scenes with choices, preview every path, and publish a self-contained player.
 
+**[Interactive moments](#interactive-moments)** turn marked frames into moving notes, collectible clues and bonus videos. Try finding all three clues in *Last Signal*.
+
 **[Connect your AI agent](docs/agents.md)** to inspect footage, cut an independent draft and check every reachable ending using local MCP tools or the CLI.
 
 ![Last Signal in MyaStudio with seven scenes, four endings and a live story check](docs/screenshots/studio.png)
@@ -18,6 +20,7 @@ Upload your videos, cut them into scenes, connect the scenes with choices, previ
 - **One editing screen.** Media and scenes on the left, a visual story map in the middle, settings for whatever you select on the right. No tab-hopping.
 - **Reusable clips.** Save a take to Clips, tag it, mark it as a favorite and make independent scenes from it. Each placement has its own choices.
 - **Sequence editing.** Split, trim and reorder shots from several videos. Use the waveform, frame stepping, markers and shot detection to find cuts. Change framing, color, sound or speed per shot. Preview the assembled edit with fades or dissolves.
+- **Interactive moments.** Mark a frame while cutting or pin a detail in a finished scene. Viewers can open a note, collect a clue or watch a bonus clip and return to the same frame. Press **J** to revisit discoveries.
 - **Timed captions.** Write captions against the playhead, edit cue times, download WebVTT or import an SRT or VTT file.
 - **Drag to connect.** Drag from a choice's dot to another scene. Every scene ends one of three ways: **Choices**, **Continue** to another scene, or an **Ending** with a name.
 - **On-screen choices.** Centered text, an optional question, a countdown, a default pick when time runs out, shuffle, and pause-while-choosing. Moments during a scene can offer quick detours that come back ("Come back here afterwards") or a "Keep watching" option.
@@ -88,6 +91,20 @@ In **Design interaction**, select a choice linked to a scene and open **Clip tim
 - **Start here** sets where the movie continues after the choice. Earlier decisions in the destination are skipped. Paths and MP4 exports use the same starting time. **Reset timing** restores the whole preview and starts the branch at zero.
 - Changing the linked scene resets its choice thumbnail and timing. Recutting a destination scales the preview range and branch start with its new duration. Check the picture, pins and timing again if you replace or rearrange shots.
 
+## Interactive moments
+
+![A moving story note and collectible on the opening shot of Last Signal](docs/screenshots/moments.png)
+
+1. While cutting, press **M** to mark a frame. Name the marker and select **Open Interactive moments after saving**. You can also select **Interactive moments** on a scene or **Moments** in the Clips library.
+2. Import your source markers as notes or add a moment at the playhead. Markers stay in this browser until you import and save them. The editor uses shot order, trims, playback speed and dissolves to find the output times.
+3. Pick **Note**, **Collectible** or **Bonus clip**. A bonus plays a separate saved clip from this movie, including its soundtrack and available captions. Save the extra to **Clips** first.
+4. Set the in and out times, then drag the marker or use the arrow keys. For motion, enable **Move marker over time** and place both endpoints. **Always show title** keeps the title visible beside the icon.
+5. Select **Save moments** and **Preview**. Up to 24 moments can live on a scene or saved clip. **Copy moments from…** adds another clip’s markers and scales their times. Recutting also scales times, so check placement after changing the picture.
+
+A decision hides markers until the viewer makes a choice. Opening a marker pauses the movie and preserves the viewer’s route. **Discoveries** (bookmark icon or **J**) shows items available now and those already opened. Viewers can hide the markers there and revisit the journal at the end. Published movies remember finds in browser storage across replays. Studio previews start fresh.
+
+Interactive exports include the linked bonus media. A linear MP4 follows the chosen route without markers or side trips. To replace a bonus, change its link and republish the movie.
+
 ## 🎬 Making a movie
 
 1. Drop footage on the home screen or choose **New movie** and add videos in the Media tab.
@@ -122,7 +139,7 @@ Open **AI agents** on the home screen. Choose a movie and select **Read only** o
 
 ![Connection controls for a local agent working on a draft](docs/screenshots/agents.png)
 
-Try asking your agent to cut a branching trailer, review captions or find unreachable endings. You can review its work under **Drafts**, take over editing and decide when to publish. Agents can receive movie content and frames. See the [setup instructions, 23 tools, examples and access limits](docs/agents.md).
+Try asking your agent to cut a branching trailer, review captions or find unreachable endings. You can review its work under **Drafts**, take over editing and decide when to publish. Agents can receive movie content and frames. See the [setup instructions, 24 tools, examples and access limits](docs/agents.md).
 
 ## Uploading large files
 
@@ -171,6 +188,7 @@ Drop video or music into **Media** or start a movie with your footage. Each file
 | | `Ctrl` + `Z` / `Ctrl` + `Shift` + `Z` | Undo / redo a clip edit |
 | | `Enter` | Add a scene or save changes to an existing edit |
 | Player | `Space` / `K` | Play / pause |
+| | `J` / `Esc` | Open Discoveries / return to the movie |
 | | `1` – `9` | Pick a choice |
 | | `B` | Back to the previous choice |
 | | `M`, `C`, `F` | Mute, captions, full screen |

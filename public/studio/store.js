@@ -42,6 +42,7 @@ export const store = reactive({
     dialog: null,
     cutter: null,
     captionEditor: null,
+    momentEditor: null,
     interaction: null,
     preview: null,
     pathsOpen: false,
@@ -59,9 +60,9 @@ export const store = reactive({
 window.addEventListener('hashchange', async () => {
     if (store.route.name === 'movie') {
         document.activeElement?.blur();
-        if (store.captionEditor || store.interaction) {
+        if (store.momentEditor || store.captionEditor || store.interaction) {
             history.replaceState(null, '', '#/movie/' + store.route.projectId);
-            toast(store.interaction ? 'Apply or cancel your interaction edits first.' : 'Save or close the caption editor first.', 'info');
+            toast(store.momentEditor ? 'Save or close the moment editor first.' : store.interaction ? 'Apply or cancel your interaction edits first.' : 'Save or close the caption editor first.', 'info');
             return;
         }
         if (store.saving || store.uploads.some(item => !item.error) || !(await flushAll())) {
@@ -105,7 +106,7 @@ export const binClips = computed(() => store.clips.filter(clip => Number(clip.in
 export const scenes = computed(() => store.clips.filter(clip => !Number(clip.in_bin) && (!U.isSourceClip(clip) || usedInStory(clip.unique_id))));
 export const mapScenes = computed(() => scenes.value.filter(clip => Number(clip.builder_visible) === 1 || (store.project && store.project.start_clip_id === clip.unique_id)));
 export const offMapScenes = computed(() => scenes.value.filter(clip => !mapScenes.value.includes(clip)));
-export const story = computed(() => U.buildStory(store.project, scenes.value, store.points));
+export const story = computed(() => U.buildStory(store.project, scenes.value, store.points, binClips.value));
 export const analysis = computed(() => Story.analyzeStory(story.value));
 export const reachable = computed(() => Story.reachableScenes(story.value));
 export const selectedScene = computed(() => clipById.value.get(store.selection.sceneId) || null);

@@ -207,12 +207,16 @@ export function defaultChoiceTime(duration) {
 
 // Builds the shared story format (see /player/story-core.js) from the
 // studio's state so the story check runs live in the browser.
-export function buildStory(project, clips, pointsByScene) {
+export function buildStory(project, clips, pointsByScene, library = []) {
     const safeProject = project || {};
     const scenes = (clips || []).map(clip => ({
         id: clip.unique_id,
         name: sceneName(clip),
         src: clip.filepath,
+        moments: window.MyaStory.momentsOf(clip.moments_json, clip.duration, id => {
+            const bonus = library.find(item => item.unique_id === id && item.unique_id !== clip.unique_id);
+            return bonus ? { src: bonus.filepath } : null;
+        }),
         poster: clip.thumbnail,
         duration: Number(clip.duration) || 0,
         subtitles: clip.subtitle_path || null,

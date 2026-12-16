@@ -159,3 +159,12 @@ test('legacy glass and unknown menu settings show video thumbnails with automati
         assert.equal(point.menuPosition, 'auto');
     }
 });
+
+test('source markers follow trims, repeat shots, speed and dissolves into interactive notes', async () => {
+    const { outputMarkers, shot } = await import('../public/studio/edit-model.mjs');
+    const fast = { ...shot(1, 1, 5), speed: 2 };
+    const markers = [{ time: 0 }, { time: 1, label: 'In' }, { time: 3, label: 'Edge' }, { time: 5 }];
+    assert.deepEqual(outputMarkers({ parts: [fast, fast], dissolve: true }, () => markers), [
+        { time: 0, title: 'In' }, { time: 1, title: 'Edge' }, { time: 1.6, title: 'In' }, { time: 2.6, title: 'Edge' }
+    ]);
+});

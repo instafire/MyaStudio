@@ -67,6 +67,7 @@ test('featured sample previews without a project and copies all seven sources fo
     createdProjects.add(projectId);
     const { data } = await api('GET', `/api/studio/${projectId}`);
     assert.equal(data.project.title, 'Last Signal');
+    assert.equal(data.clips.filter(c => JSON.parse(c.moments_json || '[]').some(m => m.type === 'collect')).length, 3);
     assert.equal(data.project.theme_color, '#58d5ff');
     assert.equal(data.clips.length, 7);
     assert.equal(data.videos.length, 7);
@@ -140,7 +141,7 @@ test('sample story: studio data, scene settings, preview, publish and zip', { ti
     assert.equal(published.data.stats.scenes, 3);
     assert.ok(published.data.issues.some(issue => issue.code === 'no-target'), 'unfinished choices are reported');
     const exportDir = path.join(root, 'public', 'exports', published.data.exportName);
-    for (const file of ['index.html', 'story.json', 'manifest.json', 'player/mya-player.js', 'player/story-core.js', 'player/mya-player.css', 'studio/fonts/inter.woff2', 'studio/fonts/space-grotesk.woff2']) {
+    for (const file of ['index.html', 'story.json', 'manifest.json', 'player/mya-player.js', 'player/moments.js', 'player/story-core.js', 'player/mya-player.css', 'studio/fonts/inter.woff2', 'studio/fonts/space-grotesk.woff2']) {
         assert.ok(fs.existsSync(path.join(exportDir, file)), `${file} is exported`);
     }
     const story = JSON.parse(fs.readFileSync(path.join(exportDir, 'story.json'), 'utf8'));
@@ -374,6 +375,13 @@ test('mix moving and silent sources, reuse and recut independently, then duplica
     assert.equal(reused.data.clip.filepath, saved.filepath);
     assert.equal(reused.data.clip.in_bin, 0);
     const hallwayId = initial.project.start_clip_id;
+    const bonus = { id: 'extra', type: 'clip', clipId: saved.unique_id, title: 'Montage', x: 40, y: 35, endX: 65, endY: 40, start: 1, end: 4 };
+    const setMoments = moments => api('POST', '/api/scene/update', { projectId, id: hallwayId, moments });
+    for (const invalid of [{ start: -1 }, { end: 10 }, { x: 101 }, { endX: null }, { media: { src: 'other' } }, { clipId: hallwayId }]) {
+        assert.equal((await setMoments([{ ...bonus, ...invalid }])).status, 400);
+    }
+    assert.equal((await setMoments([bonus, bonus])).status, 400);
+    assert.equal((await setMoments([bonus])).status, 200);
     const incoming = await api('POST', '/api/scene/choices', {
         projectId, sceneId: reused.data.clip.unique_id,
         points: [{ id: 'detour', time: 1, choices: [
@@ -385,6 +393,9 @@ test('mix moving and silent sources, reuse and recut independently, then duplica
     assert.equal(recut.status, 200, JSON.stringify(recut.data));
     const duration = recut.data.clip.duration;
     assert.ok(duration > 2.5 && duration < 2.8);
+    const [scaled] = JSON.parse(recut.data.clip.moments_json);
+    assert.equal(scaled.end, duration / 2);
+    assert.equal(scaled.endX, 65);
     const altered = await studio(projectId);
     const outgoing = altered.edges.filter(row => row.from_id === hallwayId);
     assert.equal(outgoing.length, 2);
@@ -402,6 +413,19 @@ test('mix moving and silent sources, reuse and recut independently, then duplica
     createdProjects.add(id);
     const copied = await studio(id);
     const recipe = JSON.parse(copied.clips.find(c => c.in_bin).edit_recipe);
+    const [remapped] = JSON.parse(copied.clips.find(c => c.unique_id === copied.project.start_clip_id).moments_json);
+    assert.equal(remapped.clipId, copied.clips.find(c => c.in_bin).unique_id);
+    assert.equal((await setMoments([remapped])).status, 400);
+    const exported = await api('GET', '/api/project/export/' + projectId);
+    const imported = await api('POST', '/api/project/import', exported.data);
+    assert.equal(imported.status, 200, JSON.stringify(imported.data));
+    createdProjects.add(imported.data.project.id);
+    const other = await studio(imported.data.project.id);
+    const [restored] = JSON.parse(other.clips.find(c => c.unique_id === other.project.start_clip_id).moments_json);
+    assert.equal(restored.clipId, other.clips.find(c => c.in_bin).unique_id);
+    assert.notEqual(restored.clipId, saved.unique_id);
+    const blocked = await api('POST', '/api/clips/batch_delete', { projectId, ids: [saved.unique_id] });
+    assert.equal(blocked.status, 409);
     assert.ok(recipe.parts.every(p => copied.videos.some(v => v.id === p.videoId)));
     assert.equal((await api('POST', '/api/edit/render', { projectId: id, edit })).status, 404);
     await api('POST', '/api/scene/update', { projectId, id: hallwayId, musicVolume: 0.25 });
@@ -412,6 +436,11 @@ test('mix moving and silent sources, reuse and recut independently, then duplica
     assert.equal(story.scenes.length, 3);
     assert.equal(story.scenes.find(scene => scene.id === hallwayId).musicVolume, 0.25);
     assert.ok(!story.scenes.some(scene => scene.id === saved.unique_id));
+    const [{ media }] = story.scenes.find(scene => scene.id === hallwayId).moments;
+    assert.match(media.src, /^clips\//);
+    assert.ok(fs.existsSync(path.join(root, 'public/exports', published.data.exportName, media.src)));
+    assert.equal((await api('POST', '/api/delete_clip', { projectId, unique_id: saved.unique_id })).status, 409);
+    assert.equal((await setMoments([])).status, 200);
     const removed = await api('POST', '/api/delete_clip', { projectId, unique_id: saved.unique_id });
     assert.equal(removed.status, 200);
     assert.ok(fs.existsSync(savedPath));

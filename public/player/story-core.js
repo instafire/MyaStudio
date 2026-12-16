@@ -156,6 +156,46 @@
         };
     }
 
+    // Store only clip IDs in the editing model. Only the story builder can
+    // resolve a bonus to media from the same movie's Clips library.
+    function momentsOf(value, duration, resolve) {
+        if (typeof value === 'string') {
+            try { value = JSON.parse(value); } catch { return []; }
+        }
+        if (!Array.isArray(value)) return [];
+        const ids = new Set();
+        const coord = n => Math.max(4, Math.min(96, num(n, 50)));
+        const result = [];
+        for (const item of value.slice(0, 24)) {
+            if (!item || !['note', 'collect', 'clip'].includes(item.type)) continue;
+            const start = Math.max(0, num(item.start, 0));
+            const end = Math.min(duration || 86400, num(item.end, 0));
+            if (!(end > start)) continue;
+            let id = /^[a-zA-Z0-9_-]{1,80}$/.test(item.id || '') ? String(item.id) : 'moment' + result.length;
+            while (ids.has(id)) id += '_';
+            ids.add(id);
+            const moment = {
+                id, type: item.type, title: str(item.title).slice(0, 70), body: str(item.body).slice(0, 800),
+                start, end, x: coord(item.x), y: coord(item.y), label: bool(item.label)
+            };
+            if (item.endX != null && item.endY != null) {
+                moment.endX = coord(item.endX);
+                moment.endY = coord(item.endY);
+            }
+            if (item.type === 'clip') {
+                moment.clipId = str(item.clipId).slice(0, 128);
+                if (resolve) moment.media = resolve(moment.clipId, item) || null;
+            }
+            result.push(moment);
+        }
+        return result.sort((a, b) => a.start - b.start);
+    }
+
+    function momentPosition(item, time) {
+        const t = Math.min(1, Math.max(0, (time - item.start) / (item.end - item.start || 1)));
+        return { x: item.x + ((item.endX ?? item.x) - item.x) * t, y: item.y + ((item.endY ?? item.y) - item.y) * t };
+    }
+
     function normalizeScene(raw) {
         const scene = raw || {};
         const timeout = scene.timeout && num(scene.timeout.seconds, 0) > 0 && str(scene.timeout.to)
@@ -169,6 +209,7 @@
             name: str(scene.name) || 'Untitled scene',
             src: str(scene.src),
             poster: str(scene.poster) || null,
+            moments: momentsOf(scene.moments, scene.duration, (_, item) => item.media),
             duration: Math.max(0, num(scene.duration, 0)),
             subtitles: str(scene.subtitles) || null,
             music: str(scene.music) || null,
@@ -378,6 +419,14 @@
             const points = index.pointsByScene.get(scene.id) || [];
             const isReachable = reachable.has(scene.id);
             const hasChoices = points.some(point => point.choices.length > 0);
+            for (const item of scene.moments) {
+                if (item.type === 'clip' && !item.media?.src) {
+                    add(isReachable ? 'error' : 'warning', 'missing-bonus', 'Choose a saved clip for “' + item.title + '”.', { sceneId: scene.id });
+                }
+                if (points.some(point => point.time >= item.start && point.time < item.end)) {
+                    add('info', 'moment-interrupted', 'A decision hides “' + item.title + '” while viewers choose.', { sceneId: scene.id });
+                }
+            }
 
             if (!isReachable && scene.id !== story.startSceneId) {
                 add('info', 'unreachable', `"${scene.name}" isn't connected to the story yet, so viewers can't reach it.`, { sceneId: scene.id });
@@ -828,6 +877,8 @@
         normalizeMenu,
         choiceSettings,
         hotspotPosition,
+        momentsOf,
+        momentPosition,
         normalizeStory,
         analyzeStory,
         createEngine,

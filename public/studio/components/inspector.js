@@ -333,6 +333,12 @@ const SceneInspector = {
         const newMoment = () => {
             if (addMoment(props.clip)) saveChoices(props.clip.unique_id);
         };
+        const momentCount = computed(() => window.MyaStory.momentsOf(props.clip.moments_json, props.clip.duration).length);
+        function editMoments() {
+            videoEl.value?.pause();
+            musicEl.value?.pause();
+            store.momentEditor = { clip: props.clip, time: videoEl.value?.currentTime || 0 };
+        }
         const grabFrame = () => captureThumbnail(props.clip, currentTime.value);
         const retrim = () => openCutter(props.clip.source_video_id, props.clip.unique_id);
         // Do not discard a working exit just because someone opened the
@@ -352,7 +358,7 @@ const SceneInspector = {
         }, { immediate: true });
 
         return {
-            store, videoEl, currentTime, decisionHere, name, subtitleInput, musicInput, musicEl, gain, monitorMusic, mode, endPoint, moments, source, isStart, issues, targets,
+            store, videoEl, currentTime, momentCount, editMoments, decisionHere, name, subtitleInput, musicInput, musicEl, gain, monitorMusic, mode, endPoint, moments, source, isStart, issues, targets,
             onMap, isReachable, canRetrim, shots, pickingNext, commitName, onTime, setNext, endingTitle, notes, music, muted, onSubtitle, onMusic, newMoment,
             grabFrame, retrim, fixMode, setStart, reuseClip, openPreview, duplicateScene, deleteScene, removeFromMap, removeSubtitles, select,
             fmt, fmtPrecise, fmtDuration, sceneName, videoName, sceneLabel
@@ -376,6 +382,9 @@ const SceneInspector = {
                 <button type="button" class="btn btn-sm grow" @click="decisionHere" title="Add a decision at the video playhead"><icon name="branch" />Choice at {{ fmtPrecise(currentTime) }}</button>
                 <button type="button" class="btn btn-sm" @click="store.captionEditor=clip"><icon name="captions" />Captions</button>
             </div>
+            <button type="button" class="scene-moments" @click="editMoments" aria-label="Interactive moments">
+                <icon name="target" /><span>Interactive moments<small>{{ momentCount ? momentCount + ' on this scene' : 'Notes, collectibles and bonus clips' }}</small></span><icon name="arrowRight" />
+            </button>
             <input class="name-input" v-model="name" aria-label="Scene name" maxlength="120" @input="commitName" @blur="commitName" @keydown.enter.prevent="$event.target.blur()">
             <div class="scene-meta">
                 <span class="mono">{{ fmtDuration(clip.duration) }}</span>

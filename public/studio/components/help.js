@@ -19,6 +19,8 @@ export const HelpModal = {
         <div class="help-terms">
             <div><b>Media</b><span>Your videos and music stay on this computer. Publishing builds a local player you can download as a ZIP.</span></div>
             <div><b>Clips</b><span>Save a take or a sequence here for later. Use it as a scene or choose Make interactive to add two choices.</span></div>
+            <div><b>Interactive moments</b><span>Press M in the cutter, name a marker, then import it after saving. Place a note, collectible or bonus clip on the picture. Use two positions to make it move.</span></div>
+            <div><b>Discoveries</b><span>Open a marker to pause the movie. Press J to revisit finds or hide the markers. Esc returns you to the same frame.</span></div>
             <div><b>Scene</b><span>A part of a video, cut in the cutter. Each scene is a card on the story map.</span></div>
             <div><b>Start scene</b><span>Where the movie begins. The first scene you cut becomes the start automatically.</span></div>
             <div><b>Choices</b><span>Offer a decision during a scene or at the end. You can add a countdown and pick what happens when time runs out.</span></div>

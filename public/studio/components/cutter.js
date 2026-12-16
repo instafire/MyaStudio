@@ -5,7 +5,7 @@ import {
 } from '../store.js';
 import { api } from '../api.js';
 import { fmt, fmtPrecise, fmtDuration, sceneName, videoName, clamp, round } from '../util.js';
-import { maxShots, ms, shot, newEdit, readEdit, editDuration, splitShot, frameTime, createHistory } from '../edit-model.mjs';
+import { markerKey as sourceMarkerKey, maxShots, ms, shot, newEdit, readEdit, editDuration, splitShot, frameTime, createHistory } from '../edit-model.mjs';
 
 const { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } = Vue;
 const clock = t => {
@@ -50,7 +50,7 @@ export const Cutter = {
             playing: false, rate: 1, loop: false, stopAtOut: false,
             zoom: 1, width: 800, name: original ? sceneName(original) : defaultName(),
             busy: false, bulk: null, strip: [], stripLoading: false, cuts: null,
-            detecting: false, drag: null, snap: true, info: null, markers: [],
+            detecting: false, drag: null, snap: true, info: null, markers: [], placeMoments: false,
             output: '', error: '', loadingPreview: false, savedTo: '', unsupported: false
         });
         const existing = computed(() => [...scenes.value, ...binClips.value].filter(c => c.source_video_id === state.videoId));
@@ -114,7 +114,7 @@ export const Cutter = {
             state.error = '';
             saveDraft();
         });
-        const markerKey = () => 'mya:marks:' + store.project.id + ':' + video.value?.filepath;
+        const markerKey = () => sourceMarkerKey(store.project.id, video.value?.filepath);
         function saveMarks() {
             try { localStorage.setItem(markerKey(), JSON.stringify(state.markers)); } catch (_) { /* optional */ }
         }
@@ -536,10 +536,11 @@ export const Cutter = {
                 state.savedTo = clip.in_bin ? 'clips' : 'scenes';
                 if (!clip.in_bin) select(clip.unique_id);
                 toast(clip.in_bin ? 'Saved “' + name + '” to Clips.' : (replace ? 'Updated the scene.' : 'Added “' + name + '” to the map.'));
-                if (original) {
+                if (state.placeMoments || original) {
                     baseline = snapshot();
                     clearDraft();
                     close();
+                    if (state.placeMoments) store.momentEditor = { clip: clipById.value.get(clip.unique_id), time: 0 };
                 } else nextRange();
             } catch (err) {
                 state.error = err.message || 'Could not render this edit.';
@@ -794,7 +795,7 @@ export const Cutter = {
                                 <h3 class="section-title grow">Markers · {{ state.markers.length }}</h3>
                                 <button class="link-btn" @click="mark"><icon name="plus" />Add at playhead</button>
                             </div>
-                            <p class="hint" v-if="!state.markers.length">Press M to mark a line or a shot change. Markers stay in this browser for this source.</p>
+                            <p class="hint" v-if="!state.markers.length">Press M to mark a line or a shot change. Import markers as notes in Interactive moments after saving. Source marks stay in this browser.</p>
                             <div class="row" v-for="(m,i) in state.markers" :key="m.time">
                                 <button class="link-btn mono" @click="seek(m.time)">{{ fmtPrecise(m.time) }}</button>
                                 <input class="input input-sm grow" aria-label="Marker label" maxlength="70" v-model="m.label" @input="saveMarks">
@@ -904,8 +905,9 @@ export const Cutter = {
                         <button class="btn btn-sm" v-if="state.bulk" @click="state.bulk.stop=true">{{ state.bulk.stop ? 'Stopping…' : 'Stop after shot' }}</button>
                     </div>
                     <template v-else>
-                        <p v-if="editing && !editing.in_bin" class="hint">Scene links stay intact. Decision times scale to the new duration.{{ editing.subtitle_path ? ' Review caption timing after saving.' : '' }}</p>
+                        <p v-if="editing && !editing.in_bin" class="hint">Scene links stay intact. Decision and moment times scale to the new duration.{{ editing.subtitle_path ? ' Review caption timing after saving.' : '' }}</p>
                         <p v-else class="hint">{{ editing ? 'Changes apply to this clip only.' : 'Save for later or add directly to the story.' }}</p>
+                        <label class="hint row"><input type="checkbox" v-model="state.placeMoments">Open Interactive moments after saving</label>
                         <div class="row">
                             <button class="btn grow" type="button" :disabled="!playable" @click="save(true)"><icon name="folder" />{{ editing ? 'Save a copy' : 'Save clip' }}</button>
                             <button class="btn btn-primary grow" type="button" :disabled="!playable" @click="save(false, !!editing)"><icon :name="editing ? 'check' : 'plus'" />{{ editing ? 'Save changes' : 'Add scene' }}</button>

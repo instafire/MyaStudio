@@ -25,10 +25,12 @@ export const Library = {
         const binQuery = ref('');
         const favorites = ref(false);
         const openClip = ref(null);
+        const moments = clip => window.MyaStory.momentsOf(clip.moments_json, clip.duration);
+        const matchesMoment = (clip, q) => moments(clip).some(item => item.title.toLowerCase().includes(q));
         const visibleClips = computed(() => {
             const q = binQuery.value.trim().toLowerCase();
             return binClips.value.slice().reverse().filter(clip =>
-                (!favorites.value || clip.favorite) && [clip.name, clip.tags, clip.notes].join(' ').toLowerCase().includes(q));
+                (!favorites.value || clip.favorite) && ([clip.name, clip.tags, clip.notes].join(' ').toLowerCase().includes(q) || matchesMoment(clip, q)));
         });
         const editClip = clip => openCutter(clip.source_video_id, clip.unique_id);
         const newCut = () => {
@@ -40,7 +42,7 @@ export const Library = {
 
         const filtered = computed(() => {
             const q = query.value.trim().toLowerCase();
-            return scenes.value.filter(clip => !q || sceneName(clip).toLowerCase().includes(q));
+            return scenes.value.filter(clip => !q || sceneName(clip).toLowerCase().includes(q) || matchesMoment(clip, q));
         });
         const onMap = clip => mapScenes.value.includes(clip);
         const isStart = clip => store.project && store.project.start_clip_id === clip.unique_id;
@@ -74,7 +76,7 @@ export const Library = {
             store.mapFocus += 1;
         };
         return {
-            store, scenes, binClips, binQuery, visibleClips, favorites, openClip, newCut, editClip, reuseClip, updateScene, deleteScene, query, fileInput, over, filtered, onMap, status, warn, pick, onFiles, onDrop, onDragStart,
+            store, scenes, binClips, binQuery, visibleClips, moments, favorites, openClip, newCut, editClip, reuseClip, updateScene, deleteScene, query, fileInput, over, filtered, onMap, status, warn, pick, onFiles, onDrop, onDragStart,
             mediaQuery, mediaOrder, videoBytes, mediaVideos, bytesLabel, uploadStatus, remaining, focusScene, openCutter, wholeVideoScene, deleteVideo, scenesFromVideo, fmtDuration,
             sceneName, videoName, reachable
         };
@@ -96,7 +98,7 @@ export const Library = {
         <input ref="fileInput" type="file" accept="video/*,audio/*,.mkv,.mov,.m4v,.flac" multiple hidden @change="onFiles">
 
         <div v-if="store.leftTab === 'scenes'" class="library-body">
-            <label class="search-box"><icon name="search" /><input class="input" type="search" v-model="query" placeholder="Search scenes" aria-label="Search scenes"></label>
+            <label class="search-box"><icon name="search" /><input class="input" type="search" v-model="query" placeholder="Search scenes or moments" aria-label="Search scenes"></label>
             <p v-if="!filtered.length && query" class="hint">No scenes match your search.</p>
             <p v-else-if="!store.videos.length && !filtered.length" class="hint" style="padding: 8px 4px">Scenes are pieces of your videos. Upload a video in <button class="link-btn" type="button" @click="store.leftTab = 'media'">Media</button>, then cut it into scenes.</p>
             <p v-else-if="!filtered.length && !query" class="hint" style="padding: 8px 4px">No scenes yet. Click <b>New scene</b> to cut your first one.</p>
@@ -110,6 +112,7 @@ export const Library = {
                         <span v-if="status(clip)" class="scene-tag" :class="status(clip).cls">{{ status(clip).text }}</span>
                         <span v-if="!onMap(clip)" class="off-map">· Not on map</span>
                         <span v-else-if="!reachable.has(clip.unique_id) && store.project.start_clip_id" class="dim">· Not connected</span>
+                        <span v-if="moments(clip).length" style="color:#70e4d6;display:inline-flex" title="Interactive moments"><icon name="target" style="width:12px;height:12px" /></span>
                         <span v-if="warn(clip)" style="color: var(--gold); display:inline-flex" title="This scene needs attention: see the story check"><icon name="warning" style="width:12px;height:12px" /></span>
                     </small>
                 </div>
@@ -118,7 +121,7 @@ export const Library = {
 
         <div v-else-if="store.leftTab === 'clips'" class="library-body clip-bin">
             <div class="row">
-                <label class="search-box grow"><icon name="search" /><input class="input" type="search" v-model="binQuery" placeholder="Find clips or tags" aria-label="Find clips or tags"></label>
+                <label class="search-box grow"><icon name="search" /><input class="input" type="search" v-model="binQuery" placeholder="Clips, tags or moments" aria-label="Find clips or tags"></label>
                 <button class="icon-btn" type="button" :aria-pressed="favorites" aria-label="Only favorite clips" :class="{ 'starred': favorites }" @click="favorites = !favorites"><icon name="star" /></button>
             </div>
             <button class="btn btn-block" type="button" @click="newCut"><icon name="scissors" />Cut a new clip</button>
@@ -143,7 +146,10 @@ export const Library = {
                         <button class="btn btn-sm" type="button" :disabled="!clip.source_video_id" @click="editClip(clip)">Edit</button>
                         <button class="icon-btn danger" type="button" aria-label="Delete clip" @click="deleteScene(clip)"><icon name="trash" /></button>
                     </div>
-                    <button class="link-btn" type="button" @click="reuseClip(clip, null, true)"><icon name="branch" />Make interactive</button>
+                    <div class="row clip-moment-actions">
+                        <button class="link-btn" type="button" @click="reuseClip(clip, null, true)"><icon name="branch" />Make interactive</button>
+                        <button class="link-btn" type="button" aria-label="Moments" @click="openClip=null;store.momentEditor={clip, time:0}"><icon name="target" />Moments<span v-if="moments(clip).length"> · {{ moments(clip).length }}</span></button>
+                    </div>
                 </div>
             </article>
         </div>

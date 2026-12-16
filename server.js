@@ -49,6 +49,7 @@ try {
     process.exit(1);
 }
 const agentAccess = require('./lib/agent-access');
+const moments = require('./lib/moments');
 const app = express();
 const feedApp = express();
 
@@ -162,6 +163,7 @@ let db;
         `ALTER TABLE projects ADD COLUMN start_clip_id TEXT`,
         `ALTER TABLE edges ADD COLUMN thumbnail TEXT`,
         `ALTER TABLE clips ADD COLUMN music_volume REAL DEFAULT 0.4`,
+        `ALTER TABLE clips ADD COLUMN moments_json TEXT`,
         `ALTER TABLE clips ADD COLUMN in_bin INTEGER DEFAULT 0`,
         `ALTER TABLE clips ADD COLUMN edit_recipe TEXT`,
         `ALTER TABLE clips ADD COLUMN favorite INTEGER DEFAULT 0`,
@@ -557,8 +559,8 @@ async function reencodeClipFile(clip, { filter = 'none', speed = 1, volume = 1 }
     }
 
     await db.run(
-        'UPDATE clips SET unique_id = unique_id, filepath = ?, thumbnail = ?, duration = ? WHERE unique_id = ? AND project_id = ?',
-        [webPath, thumbnail, duration, clip.unique_id, clip.project_id]
+        'UPDATE clips SET unique_id = unique_id, filepath = ?, thumbnail = ?, duration = ?, moments_json = ? WHERE unique_id = ? AND project_id = ?',
+        [webPath, thumbnail, duration, moments.scale(clip, duration), clip.unique_id, clip.project_id]
     );
 
     await removeUnusedPublicAssets([clip.filepath, clip.thumbnail]);
@@ -1522,6 +1524,7 @@ app.post('/api/project/duplicate', async (req, res) => {
                         unique_id: sourceClipIdMap.get(clip.unique_id),
                         project_id: newProjectId,
                         edit_recipe: assembly.remap(clip.edit_recipe, sourceVideoIdMap),
+                        moments_json: moments.remap(clip, sourceClipIdMap),
                         source_video_id: clip.source_video_id ? (sourceVideoIdMap.get(clip.source_video_id) || null) : null,
                         timeout_to_id: clip.timeout_to_id ? (sourceClipIdMap.get(clip.timeout_to_id) || null) : null,
                         next_clip_id: clip.next_clip_id ? (sourceClipIdMap.get(clip.next_clip_id) || null) : null
@@ -1988,8 +1991,8 @@ app.post('/api/edit/render', async (req, res) => {
             await db.exec('BEGIN IMMEDIATE TRANSACTION');
             try {
                 const changed = await db.run(
-                    'UPDATE clips SET name=?, filepath=?, thumbnail=?, source_video_id=?, duration=?, start_time=?, end_time=?, edit_recipe=? WHERE project_id=? AND unique_id=? AND filepath=?',
-                    [...fields, project.id, id, existing.filepath]
+                    'UPDATE clips SET name=?, filepath=?, thumbnail=?, source_video_id=?, duration=?, start_time=?, end_time=?, edit_recipe=?, moments_json=? WHERE project_id=? AND unique_id=? AND filepath=? AND moments_json IS ?',
+                    [...fields, moments.scale(existing, duration), project.id, id, existing.filepath, existing.moments_json]
                 );
                 if (!changed.changes) throw createHttpError('The clip changed during rendering. Reopen it and try again.', 409);
                 if (existing.duration > 0 && Math.abs(duration - existing.duration) > 0.001) {
@@ -2038,7 +2041,7 @@ app.post('/api/edit/reuse', async (req, res) => {
             thumbnail: clip.thumbnail, source_video_id: clip.source_video_id, duration: clip.duration,
             start_time: clip.start_time, end_time: clip.end_time, edit_recipe: clip.edit_recipe,
             subtitle_path: clip.subtitle_path, mute_audio: clip.mute_audio, bg_music: clip.bg_music, music_volume: clip.music_volume,
-            tags: clip.tags, notes: clip.notes, x: toFiniteNumber(body.x, 80), y: toFiniteNumber(body.y, 120),
+            moments_json: clip.moments_json, tags: clip.tags, notes: clip.notes, x: toFiniteNumber(body.x, 80), y: toFiniteNumber(body.y, 120),
             builder_visible: bin ? 0 : 1, in_bin: bin
         });
         await db.run(insert.sql, insert.values);
@@ -2306,6 +2309,7 @@ app.post('/api/delete_clip', async (req, res) => {
         if (String(clip.name || '').startsWith('FULL:')) {
             return res.status(400).json({ error: 'Use delete video for source clips' });
         }
+        await moments.protectBonuses(db, safeProjectId, [clip]);
         const assetPaths = [clip.filepath, clip.thumbnail, clip.bg_music, clip.subtitle_path];
         await db.exec('BEGIN IMMEDIATE TRANSACTION');
         try {
@@ -2817,6 +2821,7 @@ app.post('/api/project/import', async (req, res) => {
                         unique_id: sourceClipIdMap.get(clip.unique_id),
                         project_id: newProjectId,
                         edit_recipe: assembly.remap(clip.edit_recipe, sourceVideoIdMap),
+                        moments_json: moments.remap(clip, sourceClipIdMap),
                         source_video_id: clip.source_video_id ? (sourceVideoIdMap.get(clip.source_video_id) || null) : null,
                         timeout_to_id: clip.timeout_to_id ? (sourceClipIdMap.get(clip.timeout_to_id) || null) : null,
                         next_clip_id: clip.next_clip_id ? (sourceClipIdMap.get(clip.next_clip_id) || null) : null
@@ -2900,6 +2905,7 @@ app.post('/api/clips/batch_delete', async (req, res) => {
         );
         const deletable = clips.filter(c => !String(c.name || '').startsWith('FULL:'));
         if (!deletable.length) throw createHttpError('No deletable clips selected', 400);
+        await moments.protectBonuses(db, safeProjectId, deletable);
 
         const assetPaths = [];
         await db.exec('BEGIN IMMEDIATE TRANSACTION');
@@ -3523,6 +3529,7 @@ app.post('/api/scene/update', async (req, res) => {
             updates.next_clip_id = nextId;
         }
         if (has('isEnding')) updates.is_ending = body.isEnding ? 1 : 0;
+        if (has('moments')) updates.moments_json = await moments.encode(db, clip, body.moments);
         if (has('endingTitle')) updates.ending_title = String(body.endingTitle || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
         if (has('favorite')) updates.favorite = body.favorite ? 1 : 0;
         if (has('tags')) updates.tags = String(body.tags || '').slice(0, 240);
@@ -3699,8 +3706,8 @@ app.post('/api/scene/retrim', async (req, res) => {
         const duration = await renderSceneFile(sourcePath, outputPath, { startTime, endTime });
         const thumbnail = await generateThumbnail(outputPath, outputFilename);
         await db.run(
-            'UPDATE clips SET filepath = ?, thumbnail = ?, duration = ?, start_time = ?, end_time = ? WHERE unique_id = ? AND project_id = ?',
-            [`/clips/${outputFilename}`, thumbnail, duration, startTime, endTime, clip.unique_id, project.id]
+            'UPDATE clips SET filepath = ?, thumbnail = ?, duration = ?, start_time = ?, end_time = ?, moments_json = ? WHERE unique_id = ? AND project_id = ?',
+            [`/clips/${outputFilename}`, thumbnail, duration, startTime, endTime, moments.scale(clip, duration), clip.unique_id, project.id]
         );
         outputPath = null;
         await removeUnusedPublicAssets([clip.filepath, clip.thumbnail]);
@@ -3926,6 +3933,9 @@ app.post('/api/publish', async (req, res) => {
         const story = storyLib.reachableOnly(fullStory);
         if (!story.scenes.length) return res.status(400).json({ error: 'There is nothing to publish yet.' });
 
+        if (story.scenes.some(scene => scene.moments.some(item => item.type === 'clip' && !item.media?.src))) {
+            throw createHttpError('A bonus video is missing. Choose a saved clip in Interactive moments.', 422);
+        }
         if (story.scenes.some(scene => !scene.src)) {
             throw createHttpError('A scene has no video. Restore its footage before publishing.', 422);
         }

@@ -71,6 +71,7 @@ public/exports/*
 !docs/screenshots/paths.png
 !docs/screenshots/transfers.png
 !docs/screenshots/agents.png
+!docs/screenshots/moments.png
 !docs/screenshots/cutter-mobile.png
 *.gif
 *.webp

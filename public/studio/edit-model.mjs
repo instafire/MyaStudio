@@ -26,14 +26,38 @@ export function readEdit(clip) {
     return newEdit(shot(clip.source_video_id, start, Number(clip.end_time) || start + Number(clip.duration)));
 }
 
-export function editDuration(edit) {
+// One output clock for the timeline, duration estimate and source markers.
+// A source may appear multiple times, including on both sides of a dissolve.
+function timeline(edit, visit) {
     let total = 0, previous = 0;
     for (const p of edit.parts) {
-        const length = (p.end - p.start) / p.speed;
-        total += length - (edit.dissolve ? Math.min(0.4, previous / 3, length / 3) : 0);
+        const length = ms((p.end - p.start) / p.speed);
+        if (edit.dissolve) total = ms(total - ms(Math.min(0.4, previous / 3, length / 3)));
+        visit?.(p, total);
+        total = ms(total + length);
         previous = length;
     }
-    return ms(total);
+    return total;
+}
+
+export function editDuration(edit) { return timeline(edit); }
+
+export function markerKey(projectId, filepath) {
+    return 'mya:marks:' + projectId + ':' + filepath;
+}
+
+export function outputMarkers(edit, byVideo) {
+    const marks = [];
+    if (edit) timeline(edit, (part, offset) => {
+        const source = byVideo(part.videoId);
+        if (!Array.isArray(source)) return;
+        for (const marker of source) {
+            if (!Number.isFinite(marker?.time) || marker.time < part.start || marker.time >= part.end) continue;
+            const time = ms(offset + (marker.time - part.start) / part.speed);
+            marks.push({ time, title: String(marker.label || '').trim().slice(0, 70) || 'Story note' });
+        }
+    });
+    return marks.sort((a, b) => a.time - b.time);
 }
 
 export function splitShot(edit, index, time) {

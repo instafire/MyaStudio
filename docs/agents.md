@@ -36,7 +36,7 @@ In **Drafts**, preview the agent's work. **Take over** stops further agent edits
 | Create and edit a copy | `create_draft`, `update_movie` |
 | Import approved videos | `list_inbox`, `import_video` |
 | Assemble and place shots | `cut_clip`, `add_scene`, `update_scene` |
-| Design decisions and artwork | `set_choices`, `tune_choice`, `set_thumbnail` |
+| Design decisions, discoveries and artwork | `set_choices`, `tune_choice`, `set_moments`, `set_thumbnail` |
 | Caption, render and hand off | `set_captions`, `render_path`, `submit_draft` |
 
 Enabling imports creates **agent-inbox** in the checkout. All inbox-enabled connections can see its top-level videos, regardless of movie scope. Put only approved footage there. Imports copy videos up to 5 GB each. Arbitrary paths and URLs are unavailable.
@@ -49,6 +49,21 @@ Enabling imports creates **agent-inbox** in the checkout. All inbox-enabled conn
 - Set `bin` to keep a cut in Clips, then place it with `add_scene`. Set `startSceneId` for a blank project and mark the endings. Use `tune_choice` for one answer, or `set_choices` to replace a scene's decisions. Refresh choice IDs after saving. Menu styles are `video`, `posters`, `minimal` and `hotspots`. Pin coordinates are percentages from 4 to 96.
 - Run `check_story` and `explore_paths`. Report missing endings, unseen choices and any `limited` result. Check visual quality in the player. `render_path` adds an MP4 to Media. `submit_draft` locks agent editing and records the handoff summary. The owner publishes in Studio.
 
+### Add optional discoveries
+
+Ask your assistant to “Find a clear frame before the first decision. Add a collectible clue there, then link a behind-the-scenes clip later in the scene. Keep the existing moments and test the draft.”
+
+Use `inspect_movie` to read each scene or saved clip’s `moments`. Send `set_moments` the draft’s `projectId`, latest `revision`, the destination `sceneId` and the entire updated array. Retain existing IDs when editing. An empty array removes all moments from that destination. For example, this array adds two moments to an eight-second scene.
+
+```json
+[
+  {"type":"collect","title":"Flight log","body":"The date is tomorrow.","x":25,"y":48,"start":0.5,"end":3,"label":true},
+  {"type":"clip","title":"On the set","clipId":"REPLACE_WITH_SAVED_CLIP_ID","start":4,"end":7.5,"x":70,"y":36,"endX":54,"endY":40}
+]
+```
+
+Use `note` for context, `collect` for a counted find or `clip` for a separate saved clip in this draft. Times are seconds inside the edited clip. Coordinates run from 4 to 96 percent of the picture from the top left. Set both end coordinates to move linearly. Use up to 24 items with titles of 1–70 characters and optional descriptions up to 800 characters. Decisions take priority over markers. Opening a discovery leaves story flags and choices intact.
+
 ## Command line
 
 Choose **Command line · PowerShell** for a private setup command. Alternatively supply `MYA_AGENT_TOKEN` through a local secret manager. The generated settings include the loopback host and port. From the checkout run
@@ -56,6 +71,7 @@ Choose **Command line · PowerShell** for a private setup command. Alternatively
 ```sh
 node agent.js tools
 node agent.js describe set_choices
+node agent.js describe set_moments
 node agent.js call studio_status
 node agent.js call list_movies
 node agent.js call inspect_movie - < movie.json

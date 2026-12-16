@@ -335,3 +335,20 @@ test('normalizeStory drops broken references instead of throwing', () => {
     assert.equal(story.choicePoints[0].choices[0].incomplete, true);
     assert.equal(story.themeColor, '#3b82f6');
 });
+
+test('optional moments move within the picture, report missing bonuses and leave decisions intact', () => {
+    const story = twoDoors();
+    const item = { id: 'travel', type: 'collect', title: 'Log', start: 2, end: 8, x: 40, y: 50, endX: 80, endY: 20 };
+    assert.deepEqual(Story.momentPosition(item, 0), { x: 40, y: 50 });
+    assert.deepEqual(Story.momentPosition(item, 5), { x: 60, y: 35 });
+    assert.deepEqual(Story.momentPosition(item, 10), { x: 80, y: 20 });
+    assert.deepEqual(Story.momentsOf('broken', 5), []);
+    story.scenes[0].moments = [item, { ...item, id: 'film', type: 'clip', clipId: 'missing' }];
+    const issues = Story.analyzeStory(story).issues;
+    assert.ok(issues.some(issue => issue.code === 'missing-bonus' && issue.level === 'error'));
+    assert.ok(issues.some(issue => issue.code === 'moment-interrupted'));
+    const engine = Story.createEngine(story);
+    engine.start();
+    assert.equal(engine.pointDue(3), null);
+    assert.equal(engine.pointDue(7).point.id, 'p1');
+});
